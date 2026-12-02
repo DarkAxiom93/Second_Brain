@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
+import { BrowserRouter, MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { editCapture, SafeApiError } from "./api/client";
@@ -101,6 +101,51 @@ describe("Checkpoint 120 capture UI", () => {
     const fetchMock = vi.fn(async (url: string) => { urls.push(url); if (url.includes("/projects?")) return response(projects); if (url.endsWith("/query")) return response({ items: [processed], next_cursor: null }); if (url.endsWith("/detail")) return response(processed); if (url.endsWith("/source")) return response(source); return response({}, 404); }); renderInbox(fetchMock); await userEvent.selectOptions(await screen.findByLabelText("State"), "processed"); await userEvent.click(await screen.findByRole("button", { name: /plain note/ })); await userEvent.click(screen.getByRole("button", { name: "Reopen scoped Source" })); expect(await screen.findByRole("heading", { name: "Authorized Source" })).toBeInTheDocument();
     const resolverCall = fetchMock.mock.calls.find(([url]) => String(url).endsWith(`/capture-items/${captureId}/source`))!; expect(body(resolverCall)).toEqual({ scope: { unassigned: true } }); expect(urls.some(url => url.includes(`/sources/${sourceId}`))).toBe(false);
     for (const name of ["Save edit", "Reassign", "Discard", "Restore", "Convert to Source"]) expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
+  });
+
+  it("restores Inbox history without leaking stale Project scope or bypassing scoped Source resolution", async () => {
+    const processed = item({ project_id: projectId, state: "processed", revision: 2, processed_at: "2026-09-19T09:00:00Z", resulting_source_id: sourceId });
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes("/projects?")) return response(projects);
+      if (url.endsWith("/query")) {
+        const request = body([url, init!]);
+        const scope = request.scope as Record<string, unknown>;
+        const states = request.states as string[];
+        return response({ items: scope.project_id === projectId && states[0] === "processed" ? [processed] : [], next_cursor: null });
+      }
+      if (url.endsWith("/detail")) return response(processed);
+      if (url.endsWith("/source")) return response(source);
+      return response({}, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    window.history.replaceState(null, "", "/inbox");
+    render(<BrowserRouter><App /></BrowserRouter>);
+
+    await userEvent.selectOptions(await screen.findByLabelText("Exact scope"), projectId);
+    await userEvent.selectOptions(screen.getByLabelText("State"), "processed");
+    await userEvent.click(await screen.findByRole("button", { name: /plain note/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Reopen scoped Source" }));
+    expect(await screen.findByRole("heading", { name: "Authorized Source" })).toBeInTheDocument();
+    const resolverCalls = () => fetchMock.mock.calls.filter(([url]) => String(url).endsWith(`/capture-items/${captureId}/source`));
+    expect(resolverCalls()).toHaveLength(1);
+    expect(body(resolverCalls()[0]!)).toEqual({ scope: { project_id: projectId } });
+
+    await userEvent.click(screen.getByRole("link", { name: "Projects" }));
+    expect(await screen.findByRole("heading", { name: "Projects" })).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/projects");
+    act(() => window.history.back());
+    expect(await screen.findByRole("heading", { name: "Capture Inbox" })).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/inbox");
+    expect(screen.getByLabelText("Exact scope")).toHaveValue("unassigned");
+    expect(screen.queryByRole("button", { name: /plain note/ })).not.toBeInTheDocument();
+    const queryCalls = fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/capture-items/query"));
+    expect(body(queryCalls.at(-1)!)).toMatchObject({ scope: { unassigned: true }, states: ["pending"] });
+    expect(resolverCalls()).toHaveLength(1);
+
+    act(() => window.history.forward());
+    expect(await screen.findByRole("heading", { name: "Projects" })).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/projects");
+    expect(fetchMock.mock.calls.filter(([url, init]) => String(url).endsWith("/convert-to-source") || init?.method === "PATCH")).toHaveLength(0);
   });
 
   it("sends observed revision and exact scope for reassign, discard, restore, and conversion", async () => {

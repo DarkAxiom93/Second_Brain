@@ -20,6 +20,10 @@ function renderAt(path = "/") {
   );
 }
 
+const sourceId = "33333333-3333-4333-8333-333333333333";
+const captureId = "22222222-2222-4222-8222-222222222222";
+const source = { id: sourceId, source_type: "capture", name: "Encoded Source", reference: null, checksum: "a".repeat(64), created_at: "2026-09-19T08:00:00Z", updated_at: "2026-09-19T08:00:00Z" };
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -102,6 +106,44 @@ describe("application shell", () => {
     renderAt("/not-a-real-page");
     expect(screen.getByRole("heading", { name: "Page not found" })).toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("decodes a percent-encoded canonical Source UUID before exact API requests", async () => {
+    const fetchMock = vi.fn(async (url: string) => url === `/api/sources/${sourceId}` ? jsonResponse(source) : jsonResponse([]));
+    vi.stubGlobal("fetch", fetchMock);
+    renderAt(`/sources/%33${sourceId.slice(1)}`);
+    expect(await screen.findByRole("heading", { name: "Encoded Source" })).toBeInTheDocument();
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      `/api/sources/${sourceId}`,
+      `/api/sources/${sourceId}/memories?limit=100&offset=0`,
+      `/api/sources/${sourceId}/documents?limit=20&offset=0`,
+    ]);
+  });
+
+  it.each([
+    ["malformed percent encoding", "/sources/%E0%A4%A"],
+    ["an encoded path separator", "/sources/%2Fprojects"],
+    ["a double-encoded UUID", `/sources/%2533${sourceId.slice(1)}`],
+    ["a malformed identifier", "/sources/not-a-source-id"],
+  ])("rejects %s before any API request", (_case, path) => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    renderAt(path);
+    expect(screen.getByRole("heading", { name: "Invalid source address" })).toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("submits a substituted entity UUID only to Source APIs and honors authoritative not-found", async () => {
+    const fetchMock = vi.fn<(url: string) => Promise<Response>>(async () => ({ ok: false, status: 404, json: vi.fn().mockResolvedValue({}) } as unknown as Response));
+    vi.stubGlobal("fetch", fetchMock);
+    renderAt(`/sources/${captureId}`);
+    expect(await screen.findByRole("heading", { name: "Source not found" })).toBeInTheDocument();
+    expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([
+      `/api/sources/${captureId}`,
+      `/api/sources/${captureId}/memories?limit=100&offset=0`,
+      `/api/sources/${captureId}/documents?limit=20&offset=0`,
+    ]);
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/capture-items/"))).toBe(false);
   });
 });
 
