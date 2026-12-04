@@ -342,8 +342,11 @@ scope, bounded inert text, revision-aware triage, and explicit transactional
 conversion through the existing audited text Source ingestion path. Captures
 remain unavailable to knowledge retrieval, Context Hub, models/providers,
 Agents, Tools, and Automations. Project export remains version 1 and excludes
-CaptureItems. CP116 is approved and complete. CP117 implements the migration,
+CaptureItems. CP116 is approved and complete. CP117 implemented the migration,
 inert persistence model, deterministic normalization/fingerprinting, and
-concurrency-safe internal create/replay primitive and is awaiting human review.
-CP118-CP121 are implemented. CP122 joined acceptance is implemented and fully
-verified pending human review. CP123 has not started.
+concurrency-safe internal create/replay primitive. CP117-CP122 are approved
+and closed. CP123 release hardening is pending final
+human review after blocker remediation. CP123-R1 is approved and closed; it
+remediated the frontend dependency audit to zero known
+vulnerabilities and added seven Router regression cases. Local V1.7 remains an
+unpublished release candidate; publication is a separate approval gate.

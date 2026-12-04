@@ -2,7 +2,7 @@
 
 **A local-first personal knowledge system for turning source material into reviewed, searchable, evidence-backed knowledge.**
 
-[![Latest release](https://img.shields.io/github/v/release/DarkAxiom93/Second_Brain?label=release)](https://github.com/DarkAxiom93/Second_Brain/releases/tag/v1.4.0)
+[![Latest release](https://img.shields.io/github/v/release/DarkAxiom93/Second_Brain?label=release)](https://github.com/DarkAxiom93/Second_Brain/releases/tag/v1.6.0)
 [![Second Brain CI](https://github.com/DarkAxiom93/Second_Brain/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/DarkAxiom93/Second_Brain/actions/workflows/ci.yml)
 [![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.140-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
@@ -11,7 +11,7 @@
 
 Second Brain is a local-first personal knowledge management application. It combines structured **Memories**, source-backed retrieval, evidence-backed **Answers**, and bounded **AI Agents** in a loopback-only workspace for one trusted maintainer. The result is a practical knowledge base with semantic search and RAG-style retrieval—without handing a model unrestricted control of your computer.
 
-[**V1.4 release**](https://github.com/DarkAxiom93/Second_Brain/releases/tag/v1.4.0) · [**Local runbook**](docs/LOCAL_V1_RUNBOOK.md) · [**Architecture**](docs/ARCHITECTURE.md) · [**Known limitations**](docs/KNOWN_LIMITATIONS.md)
+[**V1.6 release**](https://github.com/DarkAxiom93/Second_Brain/releases/tag/v1.6.0) · [**V1.7 release candidate notes**](docs/LOCAL_V1_7_RELEASE_NOTES.md) · [**Local runbook**](docs/LOCAL_V1_RUNBOOK.md) · [**Architecture**](docs/ARCHITECTURE.md) · [**Known limitations**](docs/KNOWN_LIMITATIONS.md)
 
 <p align="center">
   <img src="docs/assets/screenshots/dashboard.png" alt="Second Brain local dashboard showing healthy API and PostgreSQL readiness" width="1200">
@@ -33,6 +33,7 @@ The core workflow keeps source material, model suggestions, reviewed knowledge, 
 | Automate | Define one-time, daily, or weekly Automations for fixed Daily Brief and Project Watch Agents, using safe `create_only` or explicit `automatic_read_only` execution. |
 | Use external context | Configure selected GitHub repositories with an OS-protected credential reference, refresh repository metadata/issues/pull requests through fixed GET-only reads, browse quarantined history, and explicitly import one current item into audited Sources. |
 | Review Calendar context | Authorize one Google account with exactly OpenID identity and read-only event scopes, allowlist exact calendars, manually refresh bounded minimized event snapshots, and browse current/stale history without Calendar writes, imports, scheduling, or Agent access. |
+| Capture and triage | Save inert text quickly into an explicitly unassigned or exact Project scope, then browse, search, edit, reassign, discard/restore, and explicitly convert it into one scope-bound audited Source. |
 
 Second Brain also includes explicit Memory supersession, expiration, quality refinement, embedding maintenance, local diagnostics, and maintenance audits. Provider-backed features require locally configured credentials; lexical search and the rest of the deterministic application remain available without them.
 
@@ -90,7 +91,7 @@ There is no authentication or cloud boundary. Keep Vite, FastAPI, and PostgreSQL
 
 ## Quick start on Windows
 
-Prerequisites: CPython 3.12, Node.js 22.12+ with npm 10+, Docker Desktop using Linux containers and Compose v2, Git, and Windows PowerShell 5.1+.
+Prerequisites: CPython 3.12, Node.js 22.22+ with npm 10+, Docker Desktop using Linux containers and Compose v2, Git, and Windows PowerShell 5.1+.
 
 ```powershell
 git clone https://github.com/DarkAxiom93/Second_Brain.git
@@ -108,7 +109,7 @@ Set-Location Second_Brain
 & '.\.venv\Scripts\python.exe' -m alembic check
 ```
 
-The development database must resolve both in configuration and live as `127.0.0.1:5433/second_brain`; the separate test database must be `second_brain_test`. The sole migration head is `0016_calendar_event_observations`. Never downgrade the development database or delete its named volume.
+The development database must resolve both in configuration and live as `127.0.0.1:5433/second_brain`; the separate test database must be `second_brain_test`. The sole migration head is `0017_capture_items`. Never downgrade the development database or delete its named volume.
 
 Then open two additional PowerShell terminals at the repository root:
 
@@ -159,6 +160,21 @@ Read the [V1.6 release notes](docs/LOCAL_V1_6_RELEASE_NOTES.md) for its exact
 Context Hub boundary, verification, recovery guidance, and deliberate
 omissions.
 
+### Local V1.7 release candidate — Capture & Triage Inbox
+
+V1.7 is fully verified as an unpublished release candidate. The persistent
+`+ Capture` action defaults visibly to explicit Unassigned scope; `/inbox`
+browses one exact scope and state, with submitted lexical search, keyset
+pagination, revision-aware triage, explicit conversion, and resolver-only
+reopening of capture-bound Sources. Capture text remains inert and unavailable
+to retrieval, Context Hub, Agents, Tools, Automations, models, providers, or
+reviewed knowledge until the operator explicitly converts it and separately
+uses the existing proposal/review/promotion workflow.
+
+The candidate uses Alembic `0017_capture_items`. Project export remains format
+version 1 and excludes Capture rows and bindings; a protected full PostgreSQL
+backup includes them. See the [V1.7 release candidate notes](docs/LOCAL_V1_7_RELEASE_NOTES.md).
+
 ## Current limitations
 
 - Second Brain is a trusted, single-maintainer local application with no authentication, remote access, synchronization, or multi-user isolation.
@@ -168,6 +184,7 @@ omissions.
 - Answers are stateless; questions, answers, citations, and conversation history are not persisted.
 - Project bundles are sensitive and unencrypted, exclude Agent and Approval state, and support validation-first, conflict-free import only—never merge or overwrite.
 - Maintenance is explicit and advisory; there is no automatic repair, expiration processing, or re-embedding.
+- Capture supports text only. It has no file/image/OCR/voice/URL capture, global hotkey, clipboard monitoring, automatic classification, tasks/reminders, background processing, or physical purge/delete.
 
 See [Known limitations](docs/KNOWN_LIMITATIONS.md) for the complete, candid boundary list.
 
@@ -182,6 +199,7 @@ See [Known limitations](docs/KNOWN_LIMITATIONS.md) for the complete, candid boun
 | [V1.4 release notes](docs/LOCAL_V1_4_RELEASE_NOTES.md) | Published read-only connector inventory, evidence, recovery, and residual risks. |
 | [V1.5 release notes](docs/LOCAL_V1_5_RELEASE_NOTES.md) | Published read-only Calendar inventory, privacy boundary, and recovery guidance. |
 | [V1.6 release notes](docs/LOCAL_V1_6_RELEASE_NOTES.md) | Published Context Hub inventory, boundaries, startup, and rollback guidance. |
+| [V1.7 release candidate notes](docs/LOCAL_V1_7_RELEASE_NOTES.md) | Unpublished Capture & Triage candidate workflow, boundaries, migration, backup, and recovery guidance. |
 | [Known limitations](docs/KNOWN_LIMITATIONS.md) | Current operational and product boundaries. |
 | [Agent threat model](docs/AGENT_THREAT_MODEL.md) | Assets, trust boundaries, security invariants, and threat controls. |
 | [Verification](docs/VERIFICATION.md) | Local verification requirements and release-authoritative checks. |
@@ -190,7 +208,11 @@ See [Known limitations](docs/KNOWN_LIMITATIONS.md) for the complete, candid boun
 
 ## Project status
 
-Second Brain Local V1.6 is published and remains intentionally local-first. Issues, feedback, and stars are welcome. The repository does not currently define a formal contribution process; review the architecture, safety rules, and checkpoint guidance before proposing changes.
+Second Brain Local V1.6 is the current published release. Local V1.7 is a fully
+verified but unpublished release candidate and remains intentionally local-first.
+Issues, feedback, and stars are welcome. The repository does not currently
+define a formal contribution process; review the architecture, safety rules,
+and checkpoint guidance before proposing changes.
 
 For release-authoritative local verification, keep PostgreSQL and the separate test database running, then run:
 

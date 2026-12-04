@@ -246,16 +246,19 @@ external writes, remote/mobile/cloud access, and physical purge/delete.
 ## Independently reviewable sequence
 
 - **CP116:** architecture and CAP01-CAP18 threat model; documentation only.
-- **CP117:** implemented and awaiting human review: migration
+- **CP117:** implemented: migration
   `0017_capture_items`, model/repository constraints and idempotent internal
   create; no public API/UI.
-- **CP118:** implemented and awaiting human review: exact-scope Inbox
+- **CP118:** implemented: exact-scope Inbox
   query/detail and revision-aware triage API; no Source conversion or UI.
 - **CP119:** transactional/idempotent audited Source conversion.
 - **CP120:** accessible Quick Capture and Inbox frontend.
 - **CP121:** one-to-one deterministic CAP01-CAP18 security gate.
-- **CP122:** joined real-route/PostgreSQL/frontend acceptance is implemented and
-  fully verified pending human review.
-- **CP123:** release hardening and evidence. Publication is separate.
+- **CP122:** joined real-route/PostgreSQL/frontend acceptance and cleanup safety
+  are implemented and verified.
+- **CP123:** release hardening and evidence are implemented and fully verified
+  pending human review. Its CAP15 extension proves exact pending, discarded,
+  and processed recovery in one protected restore. CP123-R1 supplies patched
+  dependencies and seven Router regressions. Publication is separate.
 
 Every checkpoint stops for human review; no later checkpoint begins implicitly.

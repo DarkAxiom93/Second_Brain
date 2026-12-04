@@ -2,7 +2,9 @@
 
 import threading
 import uuid
+from collections.abc import Callable, Generator
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from hashlib import sha256
 
@@ -21,22 +23,108 @@ from app.db.session import get_session_factory
 from app.models.capture_item import CaptureItem
 from app.models.project import Project
 from app.models.source import Source
+from tests.integration.conftest import TEST_DATABASE_NAME, validate_test_database_url
 
 pytestmark = pytest.mark.usefixtures("migrated_test_database")
 
 
-def _create_project() -> uuid.UUID:
+@dataclass
+class _PersistenceOwnership:
+    project_ids: set[uuid.UUID] = field(default_factory=set)
+    capture_ids: set[uuid.UUID] = field(default_factory=set)
+    source_ids: set[uuid.UUID] = field(default_factory=set)
+    key_hashes: set[str] = field(default_factory=set)
+
+    def key(self, label: str) -> str:
+        value = f"cp123-persistence-{label}-{uuid.uuid4()}"
+        self.key_hashes.add(sha256(value.encode("ascii")).hexdigest())
+        return value
+
+
+def _cleanup_persistence_rows(
+    ownership: _PersistenceOwnership,
+    test_database_url: str,
+    *,
+    before_delete: Callable[[str], None] | None = None,
+) -> None:
+    validate_test_database_url(test_database_url)
     with get_session_factory()() as session:
-        project = Project(name=f"capture-{uuid.uuid4()}")
+        if session.scalar(text("SELECT current_database()")) != TEST_DATABASE_NAME:
+            raise pytest.UsageError(
+                "persistence cleanup refused outside second_brain_test"
+            )
+        capture_ids = ownership.capture_ids | set(
+            session.scalars(
+                select(CaptureItem.id).where(
+                    CaptureItem.idempotency_key_hash.in_(ownership.key_hashes)
+                )
+            )
+        )
+        if capture_ids:
+            if before_delete is not None:
+                before_delete("capture")
+            session.execute(delete(CaptureItem).where(CaptureItem.id.in_(capture_ids)))
+        if ownership.source_ids:
+            if before_delete is not None:
+                before_delete("source")
+            session.execute(delete(Source).where(Source.id.in_(ownership.source_ids)))
+        if ownership.project_ids:
+            if before_delete is not None:
+                before_delete("project")
+            session.execute(
+                delete(Project).where(Project.id.in_(ownership.project_ids))
+            )
+        session.commit()
+
+
+@pytest.fixture(autouse=True)
+def persistence_ownership(
+    test_database_url: str,
+) -> Generator[_PersistenceOwnership, None, None]:
+    ownership = _PersistenceOwnership()
+    original: BaseException | None = None
+    try:
+        yield ownership
+    except BaseException as error:
+        original = error
+    try:
+        _cleanup_persistence_rows(ownership, test_database_url)
+    except BaseException as cleanup_error:
+        if original is not None:
+            raise BaseExceptionGroup(
+                "persistence test and cleanup both failed", [original, cleanup_error]
+            ) from None
+        raise
+    if original is not None:
+        raise original
+
+
+def _create_project(ownership: _PersistenceOwnership) -> uuid.UUID:
+    project_id = uuid.uuid4()
+    ownership.project_ids.add(project_id)
+    with get_session_factory()() as session:
+        project = Project(id=project_id, name=f"capture-{uuid.uuid4()}")
         session.add(project)
+        session.flush()
         session.commit()
         return project.id
 
 
-def _create(request: CaptureCreate):
+def _create(
+    request: CaptureCreate,
+    ownership: _PersistenceOwnership,
+    *,
+    after_commit: Callable[[], None] | None = None,
+):
+    ownership.key_hashes.add(
+        sha256(request.idempotency_key.encode("ascii")).hexdigest()
+    )
     with get_session_factory()() as session:
         result = create_capture(session, request)
         session.commit()
+        if after_commit is not None:
+            after_commit()
+        ownership.capture_ids.add(result.item.id)
         return result
 
 
@@ -56,7 +144,162 @@ def _valid_capture(
 
 
 @pytest.mark.cp121_security
-def test_schema_indexes_defaults_and_generated_search_vector() -> None:
+def test_persistence_cleanup_is_atomic_exact_retry_safe_and_idempotent(
+    persistence_ownership: _PersistenceOwnership,
+    test_database_url: str,
+    request: pytest.FixtureRequest,
+) -> None:
+    sentinel = _PersistenceOwnership()
+    request.addfinalizer(lambda: _cleanup_persistence_rows(sentinel, test_database_url))
+    sentinel_project = _create_project(sentinel)
+    sentinel_capture = _create(
+        CaptureCreate("unrelated", sentinel.key("sentinel"), sentinel_project), sentinel
+    )
+    sentinel_rows = (sentinel_project, sentinel_capture.item.id)
+    owned_project = _create_project(persistence_ownership)
+    owned = _create(
+        CaptureCreate("owned", persistence_ownership.key("rollback"), owned_project),
+        persistence_ownership,
+    )
+    with get_session_factory()() as session:
+        before = (
+            tuple(
+                getattr(session.get(Project, sentinel_project), column.name)
+                for column in Project.__table__.columns
+            ),
+            tuple(
+                getattr(session.get(CaptureItem, sentinel_capture.item.id), column.name)
+                for column in CaptureItem.__table__.columns
+            ),
+        )
+
+    def fail(stage: str) -> None:
+        if stage == "project":
+            raise RuntimeError("injected persistence cleanup failure")
+
+    with pytest.raises(RuntimeError, match="injected persistence"):
+        _cleanup_persistence_rows(
+            persistence_ownership, test_database_url, before_delete=fail
+        )
+    with get_session_factory()() as session:
+        assert session.get(Project, owned_project) is not None
+        assert session.get(CaptureItem, owned.item.id) is not None
+    _cleanup_persistence_rows(persistence_ownership, test_database_url)
+    _cleanup_persistence_rows(persistence_ownership, test_database_url)
+    with get_session_factory()() as session:
+        assert session.get(Project, owned_project) is None
+        assert session.get(CaptureItem, owned.item.id) is None
+        after = (
+            tuple(
+                getattr(session.get(Project, sentinel_rows[0]), column.name)
+                for column in Project.__table__.columns
+            ),
+            tuple(
+                getattr(session.get(CaptureItem, sentinel_rows[1]), column.name)
+                for column in CaptureItem.__table__.columns
+            ),
+        )
+    assert after == before
+    _cleanup_persistence_rows(sentinel, test_database_url)
+
+
+def test_persistence_cleanup_rejects_wrong_database_before_connecting(
+    persistence_ownership: _PersistenceOwnership,
+    test_database_url: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    connected = False
+
+    def forbidden_factory() -> None:
+        nonlocal connected
+        connected = True
+        raise AssertionError("connected before parsed identity validation")
+
+    monkeypatch.setattr(
+        "tests.integration.test_capture_persistence.get_session_factory",
+        forbidden_factory,
+    )
+    with pytest.raises(pytest.UsageError, match="exact database"):
+        _cleanup_persistence_rows(
+            persistence_ownership,
+            test_database_url.replace("/second_brain_test", "/second_brain"),
+        )
+    assert connected is False
+
+
+@pytest.mark.cp121_security
+def test_persistence_sentinel_cleanup_recovers_immediate_post_commit_interruption(
+    persistence_ownership: _PersistenceOwnership,
+    test_database_url: str,
+    request: pytest.FixtureRequest,
+) -> None:
+    unrelated = _PersistenceOwnership()
+    request.addfinalizer(
+        lambda: _cleanup_persistence_rows(unrelated, test_database_url)
+    )
+    unrelated_project = _create_project(unrelated)
+    unrelated_capture = _create(
+        CaptureCreate("unrelated", unrelated.key("unrelated"), unrelated_project),
+        unrelated,
+    )
+    with get_session_factory()() as session:
+        unrelated_snapshot = (
+            tuple(
+                getattr(session.get(Project, unrelated_project), column.name)
+                for column in Project.__table__.columns
+            ),
+            tuple(
+                getattr(
+                    session.get(CaptureItem, unrelated_capture.item.id), column.name
+                )
+                for column in CaptureItem.__table__.columns
+            ),
+        )
+    sentinel = _PersistenceOwnership()
+    request.addfinalizer(lambda: _cleanup_persistence_rows(sentinel, test_database_url))
+    sentinel_project = _create_project(sentinel)
+    sentinel_key = sentinel.key("interrupt")
+
+    def interrupt() -> None:
+        raise RuntimeError("interrupted immediately after sentinel commit")
+
+    with pytest.raises(RuntimeError, match="immediately after sentinel commit"):
+        _create(
+            CaptureCreate("sentinel", sentinel_key, sentinel_project),
+            sentinel,
+            after_commit=interrupt,
+        )
+    sentinel_hash = sha256(sentinel_key.encode("ascii")).hexdigest()
+    with get_session_factory()() as session:
+        sentinel_capture_id = session.scalar(
+            select(CaptureItem.id).where(
+                CaptureItem.idempotency_key_hash == sentinel_hash
+            )
+        )
+        assert sentinel_capture_id is not None
+    _cleanup_persistence_rows(sentinel, test_database_url)
+    _cleanup_persistence_rows(sentinel, test_database_url)
+    with get_session_factory()() as session:
+        assert session.get(Project, sentinel_project) is None
+        assert session.get(CaptureItem, sentinel_capture_id) is None
+        assert unrelated_snapshot == (
+            tuple(
+                getattr(session.get(Project, unrelated_project), column.name)
+                for column in Project.__table__.columns
+            ),
+            tuple(
+                getattr(
+                    session.get(CaptureItem, unrelated_capture.item.id), column.name
+                )
+                for column in CaptureItem.__table__.columns
+            ),
+        )
+
+
+@pytest.mark.cp121_security
+def test_schema_indexes_defaults_and_generated_search_vector(
+    persistence_ownership: _PersistenceOwnership,
+) -> None:
     with get_session_factory()() as session:
         inspector = inspect(session.connection())
         indexes = {row["name"]: row for row in inspector.get_indexes("capture_items")}
@@ -102,9 +345,13 @@ def test_schema_indexes_defaults_and_generated_search_vector() -> None:
         assert "coalesce(content, ''::text)" in expression
         result = create_capture(
             session,
-            CaptureCreate(content="lexical needle", idempotency_key="schema-key"),
+            CaptureCreate(
+                content="lexical needle",
+                idempotency_key=persistence_ownership.key("schema"),
+            ),
         )
         session.commit()
+        persistence_ownership.capture_ids.add(result.item.id)
         row = session.get(CaptureItem, result.item.id)
         assert row is not None
         assert row.state == "pending" and row.revision == 1
@@ -179,27 +426,41 @@ def test_each_database_check_rejects_invalid_rows(
             session.commit()
 
 
-def test_assigned_unassigned_replay_and_conflicts() -> None:
-    project_id = _create_project()
-    key = f"replay-{uuid.uuid4()}"
-    first = _create(CaptureCreate("  note\r\n", key, project_id))
-    replay = _create(CaptureCreate("  note\n", key, project_id))
+def test_assigned_unassigned_replay_and_conflicts(
+    persistence_ownership: _PersistenceOwnership,
+) -> None:
+    project_id = _create_project(persistence_ownership)
+    key = persistence_ownership.key("replay")
+    first = _create(CaptureCreate("  note\r\n", key, project_id), persistence_ownership)
+    replay = _create(CaptureCreate("  note\n", key, project_id), persistence_ownership)
     assert first.created is True and replay.created is False
     assert first.item == replay.item
-    unassigned = _create(CaptureCreate("note", f"unassigned-{uuid.uuid4()}"))
+    unassigned = _create(
+        CaptureCreate("note", persistence_ownership.key("unassigned")),
+        persistence_ownership,
+    )
     assert unassigned.item.project_id is None
     with pytest.raises(CaptureIdempotencyConflictError):
-        _create(CaptureCreate("different", key, project_id))
+        _create(CaptureCreate("different", key, project_id), persistence_ownership)
     with pytest.raises(CaptureIdempotencyConflictError):
-        _create(CaptureCreate("  note\n", key))
+        _create(CaptureCreate("  note\n", key), persistence_ownership)
     with pytest.raises(CaptureProjectNotFoundError):
-        _create(CaptureCreate("note", f"missing-{uuid.uuid4()}", uuid.uuid4()))
+        _create(
+            CaptureCreate("note", persistence_ownership.key("missing"), uuid.uuid4()),
+            persistence_ownership,
+        )
 
 
 @pytest.mark.cp121_security
-def test_database_constraints_and_delete_restrictions() -> None:
-    project_id = _create_project()
-    created = _create(CaptureCreate("note", f"constraint-{uuid.uuid4()}", project_id))
+def test_database_constraints_and_delete_restrictions(
+    persistence_ownership: _PersistenceOwnership,
+    test_database_url: str,
+) -> None:
+    project_id = _create_project(persistence_ownership)
+    created = _create(
+        CaptureCreate("note", persistence_ownership.key("constraint"), project_id),
+        persistence_ownership,
+    )
     with get_session_factory()() as session, pytest.raises(IntegrityError):
         session.execute(
             update(CaptureItem)
@@ -207,8 +468,12 @@ def test_database_constraints_and_delete_restrictions() -> None:
             .values(state="processed")
         )
         session.commit()
+    validate_test_database_url(test_database_url)
     with get_session_factory()() as session:
         with pytest.raises(IntegrityError):
+            assert (
+                session.scalar(text("SELECT current_database()")) == TEST_DATABASE_NAME
+            )
             session.execute(delete(Project).where(Project.id == project_id))
             session.commit()
         session.rollback()
@@ -216,6 +481,7 @@ def test_database_constraints_and_delete_restrictions() -> None:
         source = Source(source_type="text", name="capture result")
         session.add(source)
         session.flush()
+        persistence_ownership.source_ids.add(source.id)
         session.execute(
             update(CaptureItem)
             .where(CaptureItem.id == created.item.id)
@@ -227,6 +493,9 @@ def test_database_constraints_and_delete_restrictions() -> None:
         )
         session.commit()
         with pytest.raises(IntegrityError):
+            assert (
+                session.scalar(text("SELECT current_database()")) == TEST_DATABASE_NAME
+            )
             session.execute(delete(Source).where(Source.id == source.id))
             session.commit()
 
@@ -251,9 +520,11 @@ def test_resulting_source_is_unique() -> None:
 
 
 @pytest.mark.cp121_security
-def test_only_key_digest_is_persisted() -> None:
-    raw_key = f"private-key-{uuid.uuid4()}"
-    result = _create(CaptureCreate("private note", raw_key))
+def test_only_key_digest_is_persisted(
+    persistence_ownership: _PersistenceOwnership,
+) -> None:
+    raw_key = persistence_ownership.key("private")
+    result = _create(CaptureCreate("private note", raw_key), persistence_ownership)
     with get_session_factory()() as session:
         row = session.get(CaptureItem, result.item.id)
         assert row is not None
@@ -270,9 +541,11 @@ def test_only_key_digest_is_persisted() -> None:
 
 @pytest.mark.parametrize("conflicting", [False, True])
 @pytest.mark.cp121_security
-def test_concurrent_same_key_creation_has_one_winner(conflicting: bool) -> None:
+def test_concurrent_same_key_creation_has_one_winner(
+    conflicting: bool, persistence_ownership: _PersistenceOwnership
+) -> None:
     barrier = threading.Barrier(2)
-    key = f"concurrent-{uuid.uuid4()}"
+    key = persistence_ownership.key("concurrent")
 
     def worker(index: int):
         content = "other" if conflicting and index else "same"
@@ -303,6 +576,7 @@ def test_concurrent_same_key_creation_has_one_winner(conflicting: bool) -> None:
             select(CaptureItem).where(CaptureItem.idempotency_key_hash == key_hash)
         )
         assert persisted is not None
+        persistence_ownership.capture_ids.add(persisted.id)
     if conflicting:
         assert sorted(status for status, _, _ in results) == ["conflict", "ok"]
         winner = next(result for result in results if result[0] == "ok")

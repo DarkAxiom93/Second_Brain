@@ -1,9 +1,10 @@
-# Local V1.6 runbook
+# Local V1.7 release-candidate runbook
 
-This runbook is the supported Windows maintainer path for the current published
-Local V1.6 release, `v1.6.0`, from exact commit
-`64c8215d142ba66f7788d2a71f3debf291cd9862`. Published `v1.5.0` is the
-preceding recovery release.
+This runbook is the supported Windows maintainer path for the unpublished Local
+V1.7 release candidate. The current published release remains Local V1.6,
+`v1.6.0`, from exact commit
+`64c8215d142ba66f7788d2a71f3debf291cd9862`; it is the preceding application
+recovery release for V1.7.
 Run commands from the repository root in PowerShell. The backend is
 local FastAPI, the frontend is local Vite, and PostgreSQL 16 with pgvector runs
 in Docker Compose. Nothing here deploys to a network service.
@@ -11,7 +12,7 @@ in Docker Compose. Nothing here deploys to a network service.
 ## Prerequisites and dependency setup
 
 - CPython 3.12
-- Node.js 22.12 or newer and npm 10 or newer
+- Node.js 22.22 or newer and npm 10 or newer
 - Docker Desktop using Linux containers, with Docker Compose v2
 - Git and Windows PowerShell 5.1 or newer
 
@@ -42,7 +43,7 @@ Rolldown native binary open and `npm ci` will fail with `EPERM ... unlink`.
 The parsed and live development identity must both be
 `127.0.0.1:5433/second_brain`; the separate test database must be
 `second_brain_test`. `alembic current` and the sole head must be
-`0016_calendar_event_observations`, and `alembic check` must report no upgrade operations.
+`0017_capture_items`, and `alembic check` must report no upgrade operations.
 Never downgrade the development database.
 
 ## Start FastAPI and Vite
@@ -74,6 +75,15 @@ or grant Tool, Agent, or Automation authority. Provider-backed semantic/hybrid s
 proposal generation, and successful answered responses require configured
 provider credentials; deterministic automated tests cover those success paths
 when credentials are absent.
+
+Use persistent `+ Capture` or application-local `Ctrl+Shift+C` for Quick
+Capture. The visible default is explicit Unassigned; choose a Project only when
+that exact scope is intended. `/inbox` browses one exact scope and state, runs
+lexical search only after submission, and exposes revision-aware edit,
+reassign, discard/restore, conversion, and scoped Source reopening. Capture
+content is inert unreviewed text. Conversion creates one audited Source but no
+Memory; reviewed knowledge still requires the existing proposal, approval, and
+promotion actions.
 
 Search uses the additive explained-search endpoint and displays deterministic
 channel ranks and signals as ordering aids, never as confidence or certainty.
@@ -145,22 +155,26 @@ import. See [PROJECT_EXPORT_FORMAT.md](PROJECT_EXPORT_FORMAT.md).
 
 Format version 1 accepts source bundles produced at
 `0009_memory_expiration`, `0010_agent_runtime_persistence`,
-`0011_automation_persistence`, `0012_connector_persistence`,
-`0013_external_item_imports`, `0014_connector_refresh_schedules`, or
-`0016_calendar_event_observations`. Current export and import targets require
-`0016_calendar_event_observations`. Project
+`0011_automation_persistence`, `0014_connector_refresh_schedules`,
+`0015_calendar_persistence`, or `0017_capture_items`. Intermediate revision
+`0016_calendar_event_observations` is not an accepted source revision. Current
+export and import targets require
+`0017_capture_items`. Project
 bundles exclude Agent Runs, Steps, Tool invocations, Agent events, Approval
 Requests, connector accounts/sync runs/items/import provenance/schedules/
 occurrences, all Calendar account/revision/observation/runtime state, Hub
 runtime/token state, credential references, provider payloads, hidden reasoning,
 and other private runtime state. Imported ordinary Source/SourceDocument
-records retain the existing version-1 semantics only.
+records retain the existing version-1 semantics only. CaptureItems and their
+Source bindings are excluded from Project bundles and cannot be moved through
+Project export/import.
 
 ## Full database backup
 
 Project bundles are not complete backups because Agent and Approval state is
-excluded. For a complete local backup, use PostgreSQL custom format and treat
-the result as sensitive. Create the destination directory first:
+excluded and CaptureItems are excluded. Full PostgreSQL backups include all
+Capture states and their Source provenance. Use PostgreSQL custom format and
+treat the result as highly sensitive. Create the destination directory first:
 
 ```powershell
 docker compose --env-file .env.example exec -T db `
@@ -199,19 +213,19 @@ volume. Never use `docker compose down -v`.
 
 ## Recovery
 
-Context Hub owns no persistence, so V1.6 adds no backup, restore, or restart
-step. Normal database upgrade/start/restart remains unchanged at sole Alembic
-head `0016_calendar_event_observations`. A Hub rollback removes or reverts only
-the additive Hub route/service/UI surface; existing local, GitHub, and Calendar
-records remain owned by their established systems.
+Local V1.7 persists CaptureItems at sole head `0017_capture_items`; normal
+restart preserves pending, discarded, processed, and exact Source provenance.
+There is no Capture partial restore or purge. Recovery uses a protected,
+inventory-validated full PostgreSQL archive and an exact identity-checked
+target under separate authorization.
 
-Local V1.5.0 `v1.5.0` at
-`9c140dd83a84072743facefb55c2f56e91691535` is the preceding recovery release.
-It uses the same revision `0016_calendar_event_observations`, but recovery still
-belongs in a separate checkout with a verified compatible backup and an
-identity-checked database. Never downgrade the development database. Preserve
-the PostgreSQL container and `second-brain_postgres_data` named volume. Version
-1 Project import remains validation-first and atomic, with no merge, overwrite,
+Published Local V1.6 `v1.6.0` is the preceding application recovery release.
+Use it only from a separate checkout with a backup verified compatible with
+that release. Do not run V1.6 against the V1.7 development database, downgrade
+`second_brain`, or restore over it. Prefer forward repair or an independently
+verified restored target, and preserve the PostgreSQL container and
+`second-brain_postgres_data` named volume. Version 1 Project import remains
+validation-first and atomic, with no Capture data and no merge, overwrite,
 remap, repair, or partial-import behavior.
 
 ## Troubleshooting

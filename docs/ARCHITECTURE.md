@@ -57,6 +57,16 @@ restart persistence. The existing Capture frontend suite now also drives one
 coherent Quick Capture-to-scoped-Source journey with hostile inert text. No
 production code, API, schema, migration, dependency, or authority changes.
 
+Checkpoint 123 hardens the Local V1.7 release candidate. Its only executable
+change extends the existing protected CAP15 backup/restore evidence to compare
+every persisted public Capture field for pending, discarded, and processed
+rows while retaining the exact processed Source/document/chunk graph. CP123-R1
+updates the direct React Router runtime dependency and ESLint/typescript-eslint
+development toolchain to patched compatible releases; it adds seven Router
+regressions without changing production application source. The CAP01-CAP18,
+joined acceptance, migration, restart, export/import, OAuth, Tool Registry, and
+zero-authority boundaries remain unchanged. Publication remains separate.
+
 Local V1 operation is defined by `LOCAL_V1_RUNBOOK.md`, with capability evidence
 in `LOCAL_V1_ACCEPTANCE.md` and explicit deferrals in `KNOWN_LIMITATIONS.md`.
 The stable recovery architecture is released as `v1.0.0` at commit
@@ -753,7 +763,7 @@ Alembic head `0016_calendar_event_observations`, seven-definition
 Publication introduced no production authority change, and no post-V1.6
 capability has started.
 
-## Proposed Local V1.7 Capture & Triage boundary
+## Local V1.7 Capture & Triage release-candidate boundary
 
 Checkpoint 116 proposes the documentation-only architecture in
 [V1_7_CAPTURE_TRIAGE_ROADMAP.md](V1_7_CAPTURE_TRIAGE_ROADMAP.md) and the closed
@@ -788,7 +798,8 @@ model/provider work. Until conversion, captures are absent from search/Answers,
 Context Hub, prompts/embeddings, Agents, Tools, Automations, Daily Brief,
 Project Watch, and Curator. Export remains `second-brain-project-export`
 version `1` and excludes captures; full PostgreSQL backups naturally contain
-them and require corresponding privacy protection. CP117 has not started.
+them and require corresponding privacy protection. CP117-CP122 are complete;
+CP123 is fully verified pending human review.
 
 Capture query resource bounds are deterministic query-shape controls rather
 than a PostgreSQL wall-clock or examined-row promise: keyset only, no offset/
@@ -796,3 +807,12 @@ count/facets/semantic query, required scope/state/order and lexical indexes,
 bounded cardinality, no unbounded application iteration, and documented normal-
 path SQL statement ceilings of 3 create, 2 query, 2 detail, 3 edit, 4 reassign,
 3 discard/restore, 10 convert/replay, and 3 scoped Source resolution.
+
+The candidate is fully verified at Alembic head `0017_capture_items`. The
+ordered CAP01-CAP18 manifest retains 44 unique selectors; its PostgreSQL marker
+expands to 58 executed instances. CP122 retains 11 joined/cleanup cases. CAP15
+uses one custom-format restore after archive inventory and CLI target-identity
+validation and proves exact pending, discarded, and processed recovery without
+duplicate provenance. Browser history evidence uses BrowserRouter with jsdom's
+History API; encoded-parameter evidence uses real MemoryRouter matching. This
+is not equivalent to testing an installed browser engine.

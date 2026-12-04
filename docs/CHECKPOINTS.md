@@ -129,7 +129,13 @@ history. A dash means Alembic had not yet been introduced.
 | 114 | Local V1.6 end-to-end acceptance | Approved and complete after human review; exact push CI green | `0016_calendar_event_observations` | `f21e01e` |
 | 115 | Local V1.6 release hardening | Approved and complete after human review; subsequently published | `0016_calendar_event_observations` | `64c8215` |
 | 116 | Local V1.7 Capture & Triage architecture and threat model | Approved and complete after human review; documentation only | `0016_calendar_event_observations` | `b436613` |
-| 117 | Local V1.7 Capture persistence/domain foundation | Implemented; awaiting human review | `0017_capture_items` | This commit |
+| 117 | Local V1.7 Capture persistence/domain foundation | Approved and complete | `0017_capture_items` | `87a5650` |
+| 118 | Exact-scope Capture Inbox API and triage state machine | Approved and complete | `0017_capture_items` | `43ec6e9` |
+| 119 | Atomic Capture-to-Source conversion and scoped resolver | Approved and complete | `0017_capture_items` | `c954868` |
+| 120 | Accessible Quick Capture and Inbox frontend | Approved and complete | `0017_capture_items` | `3a84ec4` |
+| 121 | CAP01-CAP18 Capture security and evaluation gate | Approved and complete; 44 unique selectors | `0017_capture_items` | `5e84b7b` |
+| 122 | Joined Capture acceptance and cleanup safety | Approved and complete after CI remediation | `0017_capture_items` | `b25f8fa` |
+| 123 | Local V1.7 release hardening | Implemented and fully verified; pending human review | `0017_capture_items` | Pending review |
 
 Checkpoint 97 prepared candidate `v1.4.0` / **Second Brain Local V1.4** without
 creating a tag or release during the checkpoint. It is approved and complete
@@ -268,9 +274,12 @@ persistence/domain, CP118 scoped Inbox API/state machine, CP119 atomic Source
 conversion, CP120 frontend, CP121 security gate, CP122 joined acceptance, and
 CP123 release hardening. Publication remains separate. CP116 begins no
 implementation. CP117 adds only `0017_capture_items` plus internal validated
-idempotent creation and focused tests; it is awaiting human review. CP118-CP123
-were subsequently implemented through CP122. CP122 is fully verified pending
-human review. CP123 has not started.
+idempotent creation and focused tests. CP118-CP123 were subsequently
+implemented. CP122's initial commit `8e8eae8` produced failed CI run 95;
+remediation commit `b25f8fa` passed exact push CI run 96. CP123-R1 commit
+`d831f7b` resolved the dependency-security blocker and passed exact push CI run
+97. CP123 is fully verified pending human review. Local V1.7 remains an
+unpublished release candidate; publication is separate.
 
 ## Standard lifecycle
 
