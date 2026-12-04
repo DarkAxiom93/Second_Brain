@@ -1,7 +1,7 @@
 # Checkpoint 123 report - Local V1.7 release hardening
 
-Status: **Implemented and fully verified; pending final human review.** Local
-V1.7 remains an unpublished release candidate.
+Status: **Approved, complete, and published.** Local V1.7 is the current
+published release.
 
 ## Baseline and CI history
 
@@ -16,8 +16,16 @@ failed push CI run 95 (`40130826957`). Separate remediation commit
 `b25f8faa531449c4d4ea80f10335f830e395d181` passed exact run 96
 (`41237227148`). CP123-R1 commit
 `d831f7b8a1c1873eca7a3ea51a29c2840920696e` resolved the dependency blocker
-and passed run 97. CP122 and CP123-R1 are closed; CP123 publication is not
-authorized.
+and passed run 97. CP122 and CP123-R1 were closed before CP123 final review.
+
+CP123 was committed at
+`64769f6c33be85542ddb5e4a761d246bd19ebf6e` and passed exact push CI run 98
+(`47316960857`). CP116-CP123 and CP123-R1 are approved and complete. Annotated
+tag object `efe82e9293be6da425bacadd79fba2181e2492ca` peels to that release
+commit. GitHub Release `469082631`, **Second Brain Local V1.7**, was published
+at `2026-12-04T11:41:16Z` at
+<https://github.com/DarkAxiom93/Second_Brain/releases/tag/v1.7.0>. It is latest,
+neither draft nor prerelease, and has zero uploaded assets.
 
 ## Final-review failures and remediation
 
@@ -202,11 +210,12 @@ volume `second-brain_postgres_data`.
 ## Documentation and limitations
 
 README, architecture, checkpoint history, roadmap, V1.7 roadmap, runbook, and
-release-candidate notes now describe Quick Capture, exact scope, triage,
+release notes describe Quick Capture, exact scope, triage,
 conversion, reviewed-knowledge continuation, runtime prerequisites, migration,
 backup/recovery, Project export limitations, CP122/CP123-R1 CI history, and
-explicit exclusions. V1.6 remains the current published release; no V1.7
-publication metadata was invented.
+explicit exclusions. The historical pre-publication versions of these documents
+correctly withheld publication metadata; post-publication synchronization now
+records V1.7 as current and V1.6 as the preceding recovery release.
 
 Browser history evidence uses BrowserRouter and jsdom History API. Encoded
 parameter evidence uses real MemoryRouter matching and application validation.
@@ -219,9 +228,17 @@ external write, remote/mobile/cloud boundary, or automatic knowledge promotion.
 The fresh authoritative Full run passed dependency integrity, Ruff lint and
 format, strict mypy, **1,557 backend tests**, Alembic current/head/check,
 frontend ESLint and TypeScript, **188 frontend tests**, the 109-module
-production build, and `git diff --check`, with zero failures and zero skips.
+production build, and `git diff --check`, with zero failures, setup errors, and
+skips. Full therefore passed **1,745 tests total**. The backend increase from
+the 1,545-test baseline is 12 executed cleanup/isolation regression cases. The
+last npm audit reported zero known
+vulnerabilities.
 Focused evidence includes 4/4 targeted interruption/guard cases, 41/41 in both
-module orders, CP121 66/66, manifest/meta 12/12, and CP122 11/11.
+
+The unchanged CAP01-CAP18 manifest maps 44 unique selectors. Its original
+security execution expanded to 58 PostgreSQL instances; the later final CP121
+selection of 66 passed tests is distinct and must not be read as a manifest
+selector count.
 
 ## Exact CP123 changed paths
 
@@ -237,5 +254,7 @@ module orders, CP121 66/66, manifest/meta 12/12, and CP122 11/11.
 - `tests/integration/test_capture_persistence.py`
 - `tests/integration/test_project_import.py`
 
-All changes remain unstaged and uncommitted. No known executable hardening
-blocker remains; final human review is required before commit readiness.
+These eleven CP123 paths were committed together at
+`64769f6c33be85542ddb5e4a761d246bd19ebf6e`. No known release-hardening blocker
+remained, and publication subsequently completed without changing production
+authority.

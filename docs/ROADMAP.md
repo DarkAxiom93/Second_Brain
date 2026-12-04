@@ -11,11 +11,11 @@ point. Local V1.1 is published as `v1.1.0` from exact commit
 commit. Local V1.2.1 is the current published V1.2 patch release, tagged
 `v1.2.1` from exact commit `04e9db33dc0de7529b1599871c58cace6ed9f9e2`.
 Local V1.2.0 remains intact as the preceding release from
-`67e790f2f2c34b346773cddba385fa3f2db04a26`. Local V1.6 is the current
-published release, tagged `v1.6.0` with title **Second Brain Local V1.6** from
-exact commit `64c8215d142ba66f7788d2a71f3debf291cd9862`. Local V1.5 `v1.5.0`
-remains the preceding recovery release from
-`9c140dd83a84072743facefb55c2f56e91691535`. The sole current Alembic head is
+`67e790f2f2c34b346773cddba385fa3f2db04a26`. Local V1.7 is the current
+published release, tagged `v1.7.0` with title **Second Brain Local V1.7** from
+exact commit `64769f6c33be85542ddb5e4a761d246bd19ebf6e`. Local V1.6 `v1.6.0`
+is the preceding recovery release from
+`64c8215d142ba66f7788d2a71f3debf291cd9862`. The sole current Alembic head is
 `0017_capture_items`, Tool Registry remains `agent-tools-v1`, and
 Project export remains `second-brain-project-export` version `1`.
 
@@ -330,8 +330,8 @@ Local V1.6 was subsequently published as `v1.6.0` from exact release commit
 `64c8215d142ba66f7788d2a71f3debf291cd9862`; annotated tag object
 `3d2bc5f774729459f89db7187f407db1b273c9dd` peels to that commit, and GitHub
 Release `387495253` was published at `2026-09-12T07:46:12Z` with zero assets.
-V1.6 is current, V1.5 is the preceding recovery release, publication changed no
-production authority, and no post-V1.6 capability has started.
+At that historical gate V1.6 was current and V1.5 was its preceding recovery
+release; publication changed no production authority.
 
 ## Local V1.7 - Capture & Triage Inbox
 
@@ -344,9 +344,11 @@ remain unavailable to knowledge retrieval, Context Hub, models/providers,
 Agents, Tools, and Automations. Project export remains version 1 and excludes
 CaptureItems. CP116 is approved and complete. CP117 implemented the migration,
 inert persistence model, deterministic normalization/fingerprinting, and
-concurrency-safe internal create/replay primitive. CP117-CP122 are approved
-and closed. CP123 release hardening is pending final
-human review after blocker remediation. CP123-R1 is approved and closed; it
+concurrency-safe internal create/replay primitive. CP116-CP123 and CP123-R1 are
+approved and closed. CP123-R1
 remediated the frontend dependency audit to zero known
-vulnerabilities and added seven Router regression cases. Local V1.7 remains an
-unpublished release candidate; publication is a separate approval gate.
+vulnerabilities and added seven Router regression cases. CP123 release commit
+`64769f6c33be85542ddb5e4a761d246bd19ebf6e` passed exact push CI run 98
+(`47316960857`). Local V1.7 was published as `v1.7.0` at
+`2026-12-04T11:41:16Z`; it is current, and V1.6 is the preceding recovery
+release.

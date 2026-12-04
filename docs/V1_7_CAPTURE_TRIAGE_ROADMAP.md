@@ -1,11 +1,12 @@
 # Local V1.7 Capture & Triage Inbox roadmap
 
-Status: **Proposed for human review; Checkpoint 116 documentation only.**
+Status: **Published; CP116-CP123 and CP123-R1 approved and complete.**
 
-Local V1.6 (`v1.6.0`, release commit
-`64c8215d142ba66f7788d2a71f3debf291cd9862`) remains the current published
-release. This document defines a proposed additive Local V1.7. It authorizes no
-implementation until Checkpoint 116 is approved.
+Local V1.7 was published as `v1.7.0` from release commit
+`64769f6c33be85542ddb5e4a761d246bd19ebf6e` at `2026-12-04T11:41:16Z`.
+Local V1.6 (`v1.6.0`) is the preceding recovery release. This document retains
+the approved architecture and checkpoint sequence, including its original
+pre-implementation authority boundary.
 
 ## Product decision
 
@@ -256,9 +257,10 @@ external writes, remote/mobile/cloud access, and physical purge/delete.
 - **CP121:** one-to-one deterministic CAP01-CAP18 security gate.
 - **CP122:** joined real-route/PostgreSQL/frontend acceptance and cleanup safety
   are implemented and verified.
-- **CP123:** release hardening and evidence are implemented and fully verified
-  pending human review. Its CAP15 extension proves exact pending, discarded,
+- **CP123:** release hardening and evidence are approved and complete. Its
+  CAP15 extension proves exact pending, discarded,
   and processed recovery in one protected restore. CP123-R1 supplies patched
-  dependencies and seven Router regressions. Publication is separate.
+  dependencies and seven Router regressions. Exact push CI run 98
+  (`47316960857`) passed for the release commit before publication.
 
 Every checkpoint stops for human review; no later checkpoint begins implicitly.

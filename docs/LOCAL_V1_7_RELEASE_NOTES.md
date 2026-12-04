@@ -1,10 +1,14 @@
-# Second Brain Local V1.7 release candidate notes
+# Second Brain Local V1.7 release notes
 
-Target tag: `v1.7.0`
+Tag: `v1.7.0`
 
-Status: **Unpublished release candidate; fully verified pending human review.**
-The current published release remains Local V1.6 `v1.6.0`. No V1.7 tag,
-GitHub Release, publication date, release ID, or final release commit exists.
+Status: **Published current release.** GitHub Release `469082631` was published
+at `2026-12-04T11:41:16Z` from exact release commit
+`64769f6c33be85542ddb5e4a761d246bd19ebf6e` through annotated tag object
+`efe82e9293be6da425bacadd79fba2181e2492ca`. It is latest, neither draft nor
+prerelease, has zero uploaded assets, and is available at
+<https://github.com/DarkAxiom93/Second_Brain/releases/tag/v1.7.0>. Local V1.6
+`v1.6.0` is the preceding recovery release.
 
 ## Capture and triage
 
@@ -27,7 +31,9 @@ promotion workflow.
 ## Security and compatibility
 
 The sole Alembic head is `0017_capture_items`. The closed CAP01-CAP18 manifest
-maps 44 unique executable selectors and expands to 58 PostgreSQL instances.
+maps 44 unique executable selectors; its original security execution expanded
+to 58 PostgreSQL instances. The final expanded CP121 security selection passed
+66 tests, while the unchanged manifest/meta selection passed 12 tests.
 Joined CP122 acceptance covers three scopes, lifecycle, conflicts, replay,
 conversion, restart, reviewed continuation, and ten cleanup-safety cases.
 Protected CAP15 recovery compares all persisted public fields for synthetic
@@ -89,4 +95,13 @@ CI run 95 (`40130826957`). Separate remediation commit
 `b25f8faa531449c4d4ea80f10335f830e395d181` passed exact push CI run 96
 (`41237227148`). CP123-R1 commit
 `d831f7b8a1c1873eca7a3ea51a29c2840920696e` passed exact push CI run 97
-(`46971789756`). These facts do not publish V1.7.
+(`46971789756`). At that historical gate these facts did not publish V1.7.
+
+CP123 release-hardening commit
+`64769f6c33be85542ddb5e4a761d246bd19ebf6e` passed exact push CI run 98
+(`47316960857`). CP116-CP123 and CP123-R1 are approved and complete. Final Full
+verification passed 1,557 backend and 188 frontend tests (1,745 total), with
+zero failures, setup errors, or skips; CP122 acceptance passed 11 tests, and
+the backend total includes 12 additional cleanup/isolation regression cases
+relative to the 1,545-test baseline. The last npm audit reported zero known
+vulnerabilities. V1.7 was subsequently published with the metadata above.

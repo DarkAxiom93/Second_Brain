@@ -2,7 +2,7 @@
 
 **A local-first personal knowledge system for turning source material into reviewed, searchable, evidence-backed knowledge.**
 
-[![Latest release](https://img.shields.io/github/v/release/DarkAxiom93/Second_Brain?label=release)](https://github.com/DarkAxiom93/Second_Brain/releases/tag/v1.6.0)
+[![Latest release](https://img.shields.io/github/v/release/DarkAxiom93/Second_Brain?label=release)](https://github.com/DarkAxiom93/Second_Brain/releases/tag/v1.7.0)
 [![Second Brain CI](https://github.com/DarkAxiom93/Second_Brain/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/DarkAxiom93/Second_Brain/actions/workflows/ci.yml)
 [![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.140-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
@@ -11,7 +11,7 @@
 
 Second Brain is a local-first personal knowledge management application. It combines structured **Memories**, source-backed retrieval, evidence-backed **Answers**, and bounded **AI Agents** in a loopback-only workspace for one trusted maintainer. The result is a practical knowledge base with semantic search and RAG-style retrieval—without handing a model unrestricted control of your computer.
 
-[**V1.6 release**](https://github.com/DarkAxiom93/Second_Brain/releases/tag/v1.6.0) · [**V1.7 release candidate notes**](docs/LOCAL_V1_7_RELEASE_NOTES.md) · [**Local runbook**](docs/LOCAL_V1_RUNBOOK.md) · [**Architecture**](docs/ARCHITECTURE.md) · [**Known limitations**](docs/KNOWN_LIMITATIONS.md)
+[**V1.7 release**](https://github.com/DarkAxiom93/Second_Brain/releases/tag/v1.7.0) · [**V1.7 release notes**](docs/LOCAL_V1_7_RELEASE_NOTES.md) · [**Local runbook**](docs/LOCAL_V1_RUNBOOK.md) · [**Architecture**](docs/ARCHITECTURE.md) · [**Known limitations**](docs/KNOWN_LIMITATIONS.md)
 
 <p align="center">
   <img src="docs/assets/screenshots/dashboard.png" alt="Second Brain local dashboard showing healthy API and PostgreSQL readiness" width="1200">
@@ -144,36 +144,25 @@ content.
 
 ## Current release
 
-### [v1.6.0 — Second Brain Local V1.6](https://github.com/DarkAxiom93/Second_Brain/releases/tag/v1.6.0)
+### [v1.7.0 — Second Brain Local V1.7](https://github.com/DarkAxiom93/Second_Brain/releases/tag/v1.7.0)
 
-V1.6 is the current published release. It adds a Unified Read-only Context
-Hub over existing audited local Sources, quarantined GitHub context, and
-quarantined Google Calendar context. Every read uses one exact Project or
-explicit unassigned scope, fixed family grouping, native provenance/state, and
-local PostgreSQL reads only. It adds no provider call, Hub Tool, Agent or
-Automation authority, import, refresh, scheduling, write path, persistence, or
-migration. V1.5.0 is the preceding recovery release.
+V1.7 is the current published release. It adds a durable Capture & Triage Inbox
+with explicit Project or Unassigned scope, revision-aware lifecycle operations,
+atomic idempotent Source conversion, frozen provenance, and scoped Source
+reopening. Capture text remains inert and outside retrieval, Context Hub,
+Agents, Tools, Automations, models, providers, and reviewed knowledge until an
+operator explicitly converts it. V1.6.0 is the preceding recovery release.
 
-Release commit: [`64c8215d142ba66f7788d2a71f3debf291cd9862`](https://github.com/DarkAxiom93/Second_Brain/commit/64c8215d142ba66f7788d2a71f3debf291cd9862)
+Release commit: [`64769f6c33be85542ddb5e4a761d246bd19ebf6e`](https://github.com/DarkAxiom93/Second_Brain/commit/64769f6c33be85542ddb5e4a761d246bd19ebf6e)
 
-Read the [V1.6 release notes](docs/LOCAL_V1_6_RELEASE_NOTES.md) for its exact
-Context Hub boundary, verification, recovery guidance, and deliberate
-omissions.
+Read the [V1.7 release notes](docs/LOCAL_V1_7_RELEASE_NOTES.md) for its exact
+Capture boundary, verification, recovery guidance, and deliberate omissions.
 
-### Local V1.7 release candidate — Capture & Triage Inbox
+### Preceding recovery release: [v1.6.0 — Second Brain Local V1.6](https://github.com/DarkAxiom93/Second_Brain/releases/tag/v1.6.0)
 
-V1.7 is fully verified as an unpublished release candidate. The persistent
-`+ Capture` action defaults visibly to explicit Unassigned scope; `/inbox`
-browses one exact scope and state, with submitted lexical search, keyset
-pagination, revision-aware triage, explicit conversion, and resolver-only
-reopening of capture-bound Sources. Capture text remains inert and unavailable
-to retrieval, Context Hub, Agents, Tools, Automations, models, providers, or
-reviewed knowledge until the operator explicitly converts it and separately
-uses the existing proposal/review/promotion workflow.
-
-The candidate uses Alembic `0017_capture_items`. Project export remains format
-version 1 and excludes Capture rows and bindings; a protected full PostgreSQL
-backup includes them. See the [V1.7 release candidate notes](docs/LOCAL_V1_7_RELEASE_NOTES.md).
+V1.6 introduced the Unified Read-only Context Hub and remains the supported
+preceding application recovery point. Do not run it against or downgrade the
+V1.7 development database; follow the release notes and runbook recovery rules.
 
 ## Current limitations
 
@@ -199,7 +188,7 @@ See [Known limitations](docs/KNOWN_LIMITATIONS.md) for the complete, candid boun
 | [V1.4 release notes](docs/LOCAL_V1_4_RELEASE_NOTES.md) | Published read-only connector inventory, evidence, recovery, and residual risks. |
 | [V1.5 release notes](docs/LOCAL_V1_5_RELEASE_NOTES.md) | Published read-only Calendar inventory, privacy boundary, and recovery guidance. |
 | [V1.6 release notes](docs/LOCAL_V1_6_RELEASE_NOTES.md) | Published Context Hub inventory, boundaries, startup, and rollback guidance. |
-| [V1.7 release candidate notes](docs/LOCAL_V1_7_RELEASE_NOTES.md) | Unpublished Capture & Triage candidate workflow, boundaries, migration, backup, and recovery guidance. |
+| [V1.7 release notes](docs/LOCAL_V1_7_RELEASE_NOTES.md) | Published Capture & Triage workflow, boundaries, migration, backup, and recovery guidance. |
 | [Known limitations](docs/KNOWN_LIMITATIONS.md) | Current operational and product boundaries. |
 | [Agent threat model](docs/AGENT_THREAT_MODEL.md) | Assets, trust boundaries, security invariants, and threat controls. |
 | [Verification](docs/VERIFICATION.md) | Local verification requirements and release-authoritative checks. |
@@ -208,8 +197,8 @@ See [Known limitations](docs/KNOWN_LIMITATIONS.md) for the complete, candid boun
 
 ## Project status
 
-Second Brain Local V1.6 is the current published release. Local V1.7 is a fully
-verified but unpublished release candidate and remains intentionally local-first.
+Second Brain Local V1.7 is the current published release and remains
+intentionally local-first. Local V1.6 is the preceding recovery release.
 Issues, feedback, and stars are welcome. The repository does not currently
 define a formal contribution process; review the architecture, safety rules,
 and checkpoint guidance before proposing changes.

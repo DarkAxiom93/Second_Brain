@@ -135,7 +135,7 @@ history. A dash means Alembic had not yet been introduced.
 | 120 | Accessible Quick Capture and Inbox frontend | Approved and complete | `0017_capture_items` | `3a84ec4` |
 | 121 | CAP01-CAP18 Capture security and evaluation gate | Approved and complete; 44 unique selectors | `0017_capture_items` | `5e84b7b` |
 | 122 | Joined Capture acceptance and cleanup safety | Approved and complete after CI remediation | `0017_capture_items` | `b25f8fa` |
-| 123 | Local V1.7 release hardening | Implemented and fully verified; pending human review | `0017_capture_items` | Pending review |
+| 123 | Local V1.7 release hardening | Approved and complete; subsequently published | `0017_capture_items` | `64769f6` |
 
 Checkpoint 97 prepared candidate `v1.4.0` / **Second Brain Local V1.4** without
 creating a tag or release during the checkpoint. It is approved and complete
@@ -262,9 +262,9 @@ published as `v1.6.0`, titled **Second Brain Local V1.6**, from exact commit
 `387495253` was published at `2026-09-12T07:46:12Z`, is neither draft nor
 prerelease, has zero assets, and is available at
 <https://github.com/DarkAxiom93/Second_Brain/releases/tag/v1.6.0>. CP109-CP115
-are complete. V1.6 is current, V1.5 is the preceding recovery release,
-publication introduced no production authority change, and no post-V1.6
-capability has started.
+are complete. At that historical gate V1.6 was current and V1.5 was its
+preceding recovery release; publication introduced no production authority
+change.
 
 Checkpoint 116 proposes the documentation-only Local V1.7 Capture & Triage
 Inbox architecture in [V1_7_CAPTURE_TRIAGE_ROADMAP.md](V1_7_CAPTURE_TRIAGE_ROADMAP.md)
@@ -272,14 +272,19 @@ and its closed [CAP01-CAP18 threat model](V1_7_CAPTURE_TRIAGE_THREAT_MODEL.md).
 The independently reviewed sequence is CP116 architecture/threat model, CP117
 persistence/domain, CP118 scoped Inbox API/state machine, CP119 atomic Source
 conversion, CP120 frontend, CP121 security gate, CP122 joined acceptance, and
-CP123 release hardening. Publication remains separate. CP116 begins no
+CP123 release hardening. Publication was a separate later gate. CP116 began no
 implementation. CP117 adds only `0017_capture_items` plus internal validated
 idempotent creation and focused tests. CP118-CP123 were subsequently
 implemented. CP122's initial commit `8e8eae8` produced failed CI run 95;
 remediation commit `b25f8fa` passed exact push CI run 96. CP123-R1 commit
 `d831f7b` resolved the dependency-security blocker and passed exact push CI run
-97. CP123 is fully verified pending human review. Local V1.7 remains an
-unpublished release candidate; publication is separate.
+97. CP123 and CP123-R1 are approved and complete. CP123 commit
+`64769f6c33be85542ddb5e4a761d246bd19ebf6e` passed exact push CI run 98
+(`47316960857`). Local V1.7 was then published as `v1.7.0` through annotated
+tag object `efe82e9293be6da425bacadd79fba2181e2492ca`; GitHub Release `469082631`
+was published at `2026-12-04T11:41:16Z`, is latest, neither draft nor
+prerelease, and has zero assets. V1.7 is current and V1.6 is the preceding
+recovery release.
 
 ## Standard lifecycle
 

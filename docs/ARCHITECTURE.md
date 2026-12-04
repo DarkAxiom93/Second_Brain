@@ -57,15 +57,17 @@ restart persistence. The existing Capture frontend suite now also drives one
 coherent Quick Capture-to-scoped-Source journey with hostile inert text. No
 production code, API, schema, migration, dependency, or authority changes.
 
-Checkpoint 123 hardens the Local V1.7 release candidate. Its only executable
-change extends the existing protected CAP15 backup/restore evidence to compare
-every persisted public Capture field for pending, discarded, and processed
-rows while retaining the exact processed Source/document/chunk graph. CP123-R1
+Checkpoint 123 hardens Local V1.7. Its executable test changes extend the
+existing protected CAP15 backup/restore evidence to compare every persisted
+public Capture field for pending, discarded, and processed rows while retaining
+the exact processed Source/document/chunk graph, and establish ownership-safe
+cleanup across the Capture security, Capture persistence, and Project import
+integration modules. CP123-R1
 updates the direct React Router runtime dependency and ESLint/typescript-eslint
 development toolchain to patched compatible releases; it adds seven Router
 regressions without changing production application source. The CAP01-CAP18,
 joined acceptance, migration, restart, export/import, OAuth, Tool Registry, and
-zero-authority boundaries remain unchanged. Publication remains separate.
+zero-authority boundaries remain unchanged. V1.7 was subsequently published.
 
 Local V1 operation is defined by `LOCAL_V1_RUNBOOK.md`, with capability evidence
 in `LOCAL_V1_ACCEPTANCE.md` and explicit deferrals in `KNOWN_LIMITATIONS.md`.
@@ -756,14 +758,13 @@ exact push CI is green. CP115 added release evidence and documentation only and
 is approved and complete. Local V1.6 was subsequently published as `v1.6.0`
 from exact commit `64c8215d142ba66f7788d2a71f3debf291cd9862` via annotated
 tag object `3d2bc5f774729459f89db7187f407db1b273c9dd`; GitHub Release
-`387495253` was published at `2026-09-12T07:46:12Z` with zero assets. V1.6 is
-the current published release and V1.5 is the preceding recovery release. Sole
+`387495253` was published at `2026-09-12T07:46:12Z` with zero assets. At that
+historical gate V1.6 was current and V1.5 was its preceding recovery release. Sole
 Alembic head `0016_calendar_event_observations`, seven-definition
 `agent-tools-v1`, and `second-brain-project-export` version `1` remain exact.
-Publication introduced no production authority change, and no post-V1.6
-capability has started.
+Publication introduced no production authority change.
 
-## Local V1.7 Capture & Triage release-candidate boundary
+## Local V1.7 Capture & Triage boundary
 
 Checkpoint 116 proposes the documentation-only architecture in
 [V1_7_CAPTURE_TRIAGE_ROADMAP.md](V1_7_CAPTURE_TRIAGE_ROADMAP.md) and the closed
@@ -798,8 +799,8 @@ model/provider work. Until conversion, captures are absent from search/Answers,
 Context Hub, prompts/embeddings, Agents, Tools, Automations, Daily Brief,
 Project Watch, and Curator. Export remains `second-brain-project-export`
 version `1` and excludes captures; full PostgreSQL backups naturally contain
-them and require corresponding privacy protection. CP117-CP122 are complete;
-CP123 is fully verified pending human review.
+them and require corresponding privacy protection. CP116-CP123 and CP123-R1
+are approved and complete.
 
 Capture query resource bounds are deterministic query-shape controls rather
 than a PostgreSQL wall-clock or examined-row promise: keyset only, no offset/
@@ -808,11 +809,17 @@ bounded cardinality, no unbounded application iteration, and documented normal-
 path SQL statement ceilings of 3 create, 2 query, 2 detail, 3 edit, 4 reassign,
 3 discard/restore, 10 convert/replay, and 3 scoped Source resolution.
 
-The candidate is fully verified at Alembic head `0017_capture_items`. The
+The published release is fully verified at Alembic head `0017_capture_items`. The
 ordered CAP01-CAP18 manifest retains 44 unique selectors; its PostgreSQL marker
 expands to 58 executed instances. CP122 retains 11 joined/cleanup cases. CAP15
 uses one custom-format restore after archive inventory and CLI target-identity
 validation and proves exact pending, discarded, and processed recovery without
 duplicate provenance. Browser history evidence uses BrowserRouter with jsdom's
 History API; encoded-parameter evidence uses real MemoryRouter matching. This
-is not equivalent to testing an installed browser engine.
+is not equivalent to testing an installed browser engine. Final verification
+passed 1,557 backend and 188 frontend tests (1,745 total), the expanded CP121
+security selection passed 66, CAP manifest/meta passed 12, and CP122 acceptance
+passed 11, with zero failures, setup errors, or skips and zero known npm
+vulnerabilities. Release commit
+`64769f6c33be85542ddb5e4a761d246bd19ebf6e` passed exact push CI run 98
+(`47316960857`) and was published as `v1.7.0` at `2026-12-04T11:41:16Z`.

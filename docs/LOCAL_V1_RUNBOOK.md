@@ -1,10 +1,9 @@
-# Local V1.7 release-candidate runbook
+# Local V1.7 runbook
 
-This runbook is the supported Windows maintainer path for the unpublished Local
-V1.7 release candidate. The current published release remains Local V1.6,
-`v1.6.0`, from exact commit
-`64c8215d142ba66f7788d2a71f3debf291cd9862`; it is the preceding application
-recovery release for V1.7.
+This runbook is the supported Windows maintainer path for published Local V1.7,
+`v1.7.0`, from exact release commit
+`64769f6c33be85542ddb5e4a761d246bd19ebf6e`. Local V1.6, `v1.6.0`, is the
+preceding application recovery release for V1.7.
 Run commands from the repository root in PowerShell. The backend is
 local FastAPI, the frontend is local Vite, and PostgreSQL 16 with pgvector runs
 in Docker Compose. Nothing here deploys to a network service.
