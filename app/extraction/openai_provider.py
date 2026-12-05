@@ -1,12 +1,23 @@
 """Strict synchronous OpenAI Responses API extraction provider."""
 
-from openai import OpenAI
+from openai import (
+    APIConnectionError,
+    APIResponseValidationError,
+    APIStatusError,
+    APITimeoutError,
+    OpenAI,
+)
+from pydantic import ValidationError
 
 from app.extraction.provider import (
     ChunkSnapshot,
     ExtractionResult,
     InvalidExtractionResponseError,
+    MissingStructuredOutputError,
+    ProviderAmbiguousOutcomeError,
     ProviderRequestError,
+    ProviderTimeoutError,
+    ProviderUnavailableError,
 )
 
 SYSTEM_INSTRUCTIONS = """\
@@ -80,8 +91,20 @@ class OpenAIExtractionProvider:
                 text_format=ExtractionResult,
                 max_output_tokens=self._max_output_tokens,
             )
-        except Exception as exc:
+        except APITimeoutError as exc:
+            raise ProviderTimeoutError from exc
+        except APIConnectionError as exc:
+            raise ProviderUnavailableError from exc
+        except APIResponseValidationError as exc:
+            raise InvalidExtractionResponseError from exc
+        except APIStatusError as exc:
+            if exc.status_code == 408 or exc.status_code >= 500:
+                raise ProviderUnavailableError from exc
             raise ProviderRequestError from exc
+        except ValidationError as exc:
+            raise InvalidExtractionResponseError from exc
+        except Exception as exc:
+            raise ProviderAmbiguousOutcomeError from exc
         if response.output_parsed is None:
-            raise InvalidExtractionResponseError
+            raise MissingStructuredOutputError
         return response.output_parsed

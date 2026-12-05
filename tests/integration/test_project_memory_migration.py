@@ -39,7 +39,7 @@ def test_head_and_tables_match_approved_schema(migrated_test_database: None) -> 
     with get_engine().connect() as connection:
         revision = connection.scalar(text("SELECT version_num FROM alembic_version"))
 
-    assert revision == "0017_capture_items"
+    assert revision == "0018_extraction_reconciliation"
     assert tables == {
         "alembic_version",
         "projects",
@@ -50,6 +50,7 @@ def test_head_and_tables_match_approved_schema(migrated_test_database: None) -> 
         "source_documents",
         "source_chunks",
         "memory_extraction_runs",
+        "memory_extraction_operations",
         "memory_proposals",
         "agent_runs",
         "agent_steps",

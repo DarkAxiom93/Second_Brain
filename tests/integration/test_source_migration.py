@@ -3,7 +3,6 @@
 import uuid
 
 import pytest
-from alembic import command
 from alembic.config import Config
 from sqlalchemy import inspect, text
 from sqlalchemy.exc import IntegrityError
@@ -11,20 +10,24 @@ from sqlalchemy.orm import Session
 
 from app.db.session import get_engine, reset_database_state
 from app.models import Memory, MemorySource, Source
-from tests.integration.conftest import verify_connected_test_database
+from tests.integration.conftest import (
+    run_verified_alembic,
+    verify_connected_test_database,
+)
 
 
 def test_upgrade_from_0002_downgrade_and_reupgrade(
     test_database_url: str, alembic_config: Config
 ) -> None:
-    verify_connected_test_database(test_database_url)
-    command.downgrade(alembic_config, "0002_projects_memories")
+    run_verified_alembic(
+        test_database_url, alembic_config, "downgrade", "0002_projects_memories"
+    )
     assert set(inspect(get_engine()).get_table_names()) == {
         "alembic_version",
         "projects",
         "memories",
     }
-    command.upgrade(alembic_config, "0003_sources")
+    run_verified_alembic(test_database_url, alembic_config, "upgrade", "0003_sources")
     assert set(inspect(get_engine()).get_table_names()) == {
         "alembic_version",
         "projects",
@@ -32,7 +35,9 @@ def test_upgrade_from_0002_downgrade_and_reupgrade(
         "sources",
         "memory_sources",
     }
-    command.downgrade(alembic_config, "0002_projects_memories")
+    run_verified_alembic(
+        test_database_url, alembic_config, "downgrade", "0002_projects_memories"
+    )
     assert set(inspect(get_engine()).get_table_names()) == {
         "alembic_version",
         "projects",
@@ -45,7 +50,7 @@ def test_upgrade_from_0002_downgrade_and_reupgrade(
             )
             == 1
         )
-    command.upgrade(alembic_config, "head")
+    run_verified_alembic(test_database_url, alembic_config, "upgrade", "head")
     reset_database_state()
 
 

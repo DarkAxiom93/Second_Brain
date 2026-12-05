@@ -3,7 +3,6 @@
 import uuid
 
 import pytest
-from alembic import command
 from alembic.config import Config
 from sqlalchemy import inspect, select, text
 from sqlalchemy.exc import IntegrityError
@@ -11,14 +10,18 @@ from sqlalchemy.orm import Session
 
 from app.db.session import get_engine
 from app.models import Source, SourceChunk, SourceDocument
-from tests.integration.conftest import verify_connected_test_database
+from tests.integration.conftest import (
+    run_verified_alembic,
+    verify_connected_test_database,
+)
 
 
 def test_source_document_migration_lifecycle_preserves_prior_schema(
     test_database_url: str, alembic_config: Config
 ) -> None:
-    verify_connected_test_database(test_database_url)
-    command.downgrade(alembic_config, "0006_memory_embeddings")
+    run_verified_alembic(
+        test_database_url, alembic_config, "downgrade", "0006_memory_embeddings"
+    )
     source_id = uuid.uuid4()
     memory_id = uuid.uuid4()
     with get_engine().begin() as connection:
@@ -33,7 +36,9 @@ def test_source_document_migration_lifecycle_preserves_prior_schema(
             text("INSERT INTO memories (id, content) VALUES (:id, 'prior lexical')"),
             {"id": memory_id},
         )
-    command.upgrade(alembic_config, "0007_source_documents")
+    run_verified_alembic(
+        test_database_url, alembic_config, "upgrade", "0007_source_documents"
+    )
     try:
         with get_engine().connect() as connection:
             assert connection.scalar(
@@ -53,7 +58,9 @@ def test_source_document_migration_lifecycle_preserves_prior_schema(
                 == 1
             )
             assert connection.scalar(text("SELECT count(*) FROM source_documents")) == 0
-        command.downgrade(alembic_config, "0006_memory_embeddings")
+        run_verified_alembic(
+            test_database_url, alembic_config, "downgrade", "0006_memory_embeddings"
+        )
         tables = set(inspect(get_engine()).get_table_names())
         assert "source_documents" not in tables and "source_chunks" not in tables
         with get_engine().connect() as connection:
@@ -85,7 +92,7 @@ def test_source_document_migration_lifecycle_preserves_prior_schema(
                 == 1
             )
     finally:
-        command.upgrade(alembic_config, "head")
+        run_verified_alembic(test_database_url, alembic_config, "upgrade", "head")
     assert {"source_documents", "source_chunks"} <= set(
         inspect(get_engine()).get_table_names()
     )

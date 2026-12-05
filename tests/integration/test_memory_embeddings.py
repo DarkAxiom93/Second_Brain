@@ -4,7 +4,6 @@ import uuid
 from datetime import datetime
 
 import pytest
-from alembic import command
 from alembic.config import Config
 from sqlalchemy import inspect, text
 from sqlalchemy.exc import IntegrityError
@@ -12,7 +11,10 @@ from sqlalchemy.orm import Session
 
 from app.db.session import get_engine
 from app.models import Memory, MemoryEmbedding
-from tests.integration.conftest import verify_connected_test_database
+from tests.integration.conftest import (
+    run_verified_alembic,
+    verify_connected_test_database,
+)
 
 DIMENSIONS = 1536
 INPUT_HASH = "a" * 64
@@ -27,15 +29,18 @@ def fixed_vector(first: float, second: float = 0.0) -> list[float]:
 def test_embedding_migration_lifecycle_preserves_existing_memory(
     test_database_url: str, alembic_config: Config
 ) -> None:
-    verify_connected_test_database(test_database_url)
-    command.downgrade(alembic_config, "0005_memory_search")
+    run_verified_alembic(
+        test_database_url, alembic_config, "downgrade", "0005_memory_search"
+    )
     memory_id = uuid.uuid4()
     with get_engine().begin() as connection:
         connection.execute(
             text("INSERT INTO memories (id, content) VALUES (:id, 'preexisting')"),
             {"id": memory_id},
         )
-    command.upgrade(alembic_config, "0006_memory_embeddings")
+    run_verified_alembic(
+        test_database_url, alembic_config, "upgrade", "0006_memory_embeddings"
+    )
     with get_engine().connect() as connection:
         assert connection.scalar(text("SELECT version_num FROM alembic_version")) == (
             "0006_memory_embeddings"
@@ -47,7 +52,9 @@ def test_embedding_migration_lifecycle_preserves_existing_memory(
             == 1
         )
         assert connection.scalar(text("SELECT count(*) FROM memory_embeddings")) == 0
-    command.downgrade(alembic_config, "0005_memory_search")
+    run_verified_alembic(
+        test_database_url, alembic_config, "downgrade", "0005_memory_search"
+    )
     assert "memory_embeddings" not in inspect(get_engine()).get_table_names()
     with get_engine().connect() as connection:
         assert (
@@ -74,7 +81,7 @@ def test_embedding_migration_lifecycle_preserves_existing_memory(
             )
             == 1
         )
-    command.upgrade(alembic_config, "head")
+    run_verified_alembic(test_database_url, alembic_config, "upgrade", "head")
     assert "memory_embeddings" in inspect(get_engine()).get_table_names()
 
 

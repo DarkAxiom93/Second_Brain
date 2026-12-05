@@ -10,6 +10,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
+    Integer,
     String,
     UniqueConstraint,
     func,
@@ -38,6 +39,7 @@ class MemoryExtractionRun(Base):
             "run_status IN ('pending', 'completed', 'failed')",
             name="ck_memory_extraction_runs_run_status",
         ),
+        CheckConstraint("attempt > 0", name="ck_memory_extraction_runs_attempt"),
         UniqueConstraint(
             "document_id",
             "provider",
@@ -68,6 +70,9 @@ class MemoryExtractionRun(Base):
     model: Mapped[str] = mapped_column(String(100), nullable=False)
     prompt_version: Mapped[str] = mapped_column(String(50), nullable=False)
     input_hash: Mapped[str] = mapped_column(CHAR(64), nullable=False)
+    attempt: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default="1"
+    )
     run_status: Mapped[str] = mapped_column(
         String(20), nullable=False, default="pending", server_default="pending"
     )

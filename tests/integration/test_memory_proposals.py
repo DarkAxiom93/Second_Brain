@@ -3,7 +3,6 @@
 import uuid
 
 import pytest
-from alembic import command
 from alembic.config import Config
 from sqlalchemy import inspect, text
 from sqlalchemy.exc import IntegrityError
@@ -17,19 +16,22 @@ from app.models import (
     SourceChunk,
     SourceDocument,
 )
-from tests.integration.conftest import verify_connected_test_database
+from tests.integration.conftest import run_verified_alembic
 
 
 def test_proposal_migration_lifecycle(
     test_database_url: str, alembic_config: Config
 ) -> None:
-    verify_connected_test_database(test_database_url)
-    command.downgrade(alembic_config, "0007_source_documents")
+    run_verified_alembic(
+        test_database_url, alembic_config, "downgrade", "0007_source_documents"
+    )
     try:
         assert not {"memory_extraction_runs", "memory_proposals"} & set(
             inspect(get_engine()).get_table_names()
         )
-        command.upgrade(alembic_config, "0008_memory_proposals")
+        run_verified_alembic(
+            test_database_url, alembic_config, "upgrade", "0008_memory_proposals"
+        )
         with get_engine().connect() as connection:
             assert (
                 connection.scalar(text("SELECT version_num FROM alembic_version"))
@@ -40,12 +42,14 @@ def test_proposal_migration_lifecycle(
                 == 0
             )
             assert connection.scalar(text("SELECT count(*) FROM memory_proposals")) == 0
-        command.downgrade(alembic_config, "0007_source_documents")
+        run_verified_alembic(
+            test_database_url, alembic_config, "downgrade", "0007_source_documents"
+        )
         tables = set(inspect(get_engine()).get_table_names())
         assert "source_documents" in tables and "source_chunks" in tables
         assert not {"memory_extraction_runs", "memory_proposals"} & tables
     finally:
-        command.upgrade(alembic_config, "head")
+        run_verified_alembic(test_database_url, alembic_config, "upgrade", "head")
 
 
 def _persist_run_and_chunk() -> tuple[uuid.UUID, uuid.UUID]:

@@ -83,6 +83,37 @@ def verify_connected_test_database(database_url: str) -> None:
         engine.dispose()
 
 
+def run_verified_alembic(
+    database_url: str,
+    alembic_config: Config,
+    action: str,
+    revision: str,
+) -> None:
+    """Run one migration action on the same connection that proves identity."""
+    engine = create_engine(validate_test_database_url(database_url))
+    try:
+        with engine.connect() as connection:
+            if (
+                connection.scalar(text("SELECT current_database()"))
+                != TEST_DATABASE_NAME
+            ):
+                raise pytest.UsageError(
+                    "Connected database is not the approved 'second_brain_test'; "
+                    "destructive migration work refused"
+                )
+            alembic_config.attributes["connection"] = connection
+            if action == "upgrade":
+                command.upgrade(alembic_config, revision)
+            elif action == "downgrade":
+                command.downgrade(alembic_config, revision)
+            else:
+                raise ValueError(f"unsupported Alembic action: {action}")
+            connection.commit()
+    finally:
+        alembic_config.attributes.pop("connection", None)
+        engine.dispose()
+
+
 @pytest.fixture(autouse=True)
 def configure_test_database(test_database_url: str) -> Generator[None, None, None]:
     """Point application database access explicitly at the approved test database."""
@@ -117,12 +148,11 @@ def migrated_test_database(
     previous_database_url = os.environ.get("DATABASE_URL")
     os.environ["DATABASE_URL"] = test_database_url
     get_settings.cache_clear()
-    verify_connected_test_database(test_database_url)
-    command.upgrade(alembic_config, "head")
+    run_verified_alembic(test_database_url, alembic_config, "upgrade", "head")
     try:
         yield
     finally:
-        command.upgrade(alembic_config, "head")
+        run_verified_alembic(test_database_url, alembic_config, "upgrade", "head")
         get_settings.cache_clear()
         if previous_database_url is None:
             os.environ.pop("DATABASE_URL", None)

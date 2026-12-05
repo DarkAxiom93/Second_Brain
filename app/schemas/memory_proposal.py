@@ -10,16 +10,18 @@ from app.schemas.memory import MemoryRead, MemoryType
 
 ReviewStatus = Literal["pending", "approved", "rejected"]
 ReviewStatusFilter = Literal["pending", "approved", "rejected", "all"]
+ExtractionRunStatus = Literal["pending", "completed", "failed"]
 
 
 class MemoryProposalGenerationRequest(BaseModel):
+    operation_id: uuid.UUID = Field(default_factory=uuid.uuid4)
     project_id: uuid.UUID | None = None
     chunk_start: int = Field(default=0, ge=0)
     chunk_limit: int = Field(default=10, ge=1, le=20)
     max_proposals_per_chunk: int = Field(default=3, ge=1, le=5)
 
 
-class MemoryProposalGenerationRead(BaseModel):
+class LegacyMemoryProposalGenerationRead(BaseModel):
     id: uuid.UUID
     document_id: uuid.UUID
     project_id: uuid.UUID | None
@@ -35,6 +37,48 @@ class MemoryProposalGenerationRead(BaseModel):
     updated_at: datetime
     proposal_count: int
     generation_status: Literal["created", "retried", "unchanged"]
+
+
+class MemoryProposalGenerationRead(LegacyMemoryProposalGenerationRead):
+    operation_id: uuid.UUID
+    attempt: int = Field(ge=1)
+
+
+class ExtractionReconciliationRequest(BaseModel):
+    project_id: uuid.UUID | None = None
+    run_id: uuid.UUID | None = None
+    document_id: uuid.UUID | None = None
+    provider: str | None = Field(default=None, min_length=1, max_length=50)
+    model: str | None = Field(default=None, min_length=1, max_length=100)
+    prompt_version: str | None = Field(default=None, min_length=1, max_length=50)
+    input_hash: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+
+
+class ExtractionReconciliationRead(BaseModel):
+    operation_id: uuid.UUID
+    run_id: uuid.UUID
+    document_id: uuid.UUID
+    project_id: uuid.UUID | None
+    provider: str
+    model: str
+    prompt_version: str
+    input_hash: str
+    attempt: int = Field(ge=1)
+    run_status: ExtractionRunStatus
+    error_code: str | None
+    started_at: datetime
+    completed_at: datetime | None
+
+
+class ExtractionConfigurationRead(BaseModel):
+    provider: str
+    model: str
+    prompt_version: str
+    locally_configured: bool
+    provider_verified: Literal[False] = False
+    timeout_seconds: float = Field(gt=0, le=300)
+    timeout_min_exclusive: Literal[0] = 0
+    timeout_max_inclusive: Literal[300] = 300
 
 
 class MemoryProposalFilters(BaseModel):

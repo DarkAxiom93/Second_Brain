@@ -317,6 +317,8 @@ def test_existing_routes_and_only_public_project_paths_remain_present(
         "/sources/{source_id}/document/text",
         "/sources/{source_id}/memories",
         "/sources/{source_id}/memory-proposals",
+        "/sources/extraction-configuration",
+        "/sources/{source_id}/memory-proposal-operations/{operation_id}/reconcile",
         "/sources/{source_id}/documents",
         "/source-documents/{document_id}",
         "/source-documents/{document_id}/chunks",

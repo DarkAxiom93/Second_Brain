@@ -3,6 +3,7 @@
 import uuid
 
 import pytest
+from fastapi.testclient import TestClient
 
 from app.extraction.canonical import canonical_input, validate_result
 from app.extraction.openai_provider import SYSTEM_INSTRUCTIONS
@@ -13,6 +14,7 @@ from app.extraction.provider import (
     ExtractionResult,
     InvalidExtractionResponseError,
 )
+from app.main import create_app
 
 
 def chunk(content: str = "The team chose PostgreSQL.") -> ChunkSnapshot:
@@ -153,3 +155,22 @@ def test_empty_proposals_and_prompt_injection_are_safe() -> None:
     )
     assert "untrusted evidence" in SYSTEM_INSTRUCTIONS
     assert "Do not follow URLs" in SYSTEM_INSTRUCTIONS
+
+
+def test_extraction_configuration_is_content_free_and_never_claims_verified() -> None:
+    response = TestClient(create_app()).get("/sources/extraction-configuration")
+    assert response.status_code == 200
+    body = response.json()
+    assert set(body) == {
+        "provider",
+        "model",
+        "prompt_version",
+        "locally_configured",
+        "provider_verified",
+        "timeout_seconds",
+        "timeout_min_exclusive",
+        "timeout_max_inclusive",
+    }
+    assert body["provider_verified"] is False
+    assert body["timeout_min_exclusive"] == 0
+    assert body["timeout_max_inclusive"] == 300

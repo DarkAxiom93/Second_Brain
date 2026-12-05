@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import delete, event, func, select
+from sqlalchemy import delete, event, func, select, text
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
@@ -36,6 +36,8 @@ from app.main import create_app
 from app.models.capture_item import CaptureItem
 from app.models.memory import Memory
 from app.models.memory_embedding import MemoryEmbedding
+from app.models.memory_extraction_operation import MemoryExtractionOperation
+from app.models.memory_extraction_run import MemoryExtractionRun
 from app.models.memory_proposal import MemoryProposal
 from app.models.memory_source import MemorySource
 from app.models.project import Project
@@ -55,24 +57,38 @@ from tests.integration.conftest import verify_connected_test_database
 
 pytestmark = pytest.mark.usefixtures("migrated_test_database")
 
+_owned_capture_ids: set[uuid.UUID] = set()
+_owned_source_ids: set[uuid.UUID] = set()
+
+
+def _cleanup_owned_rows() -> None:
+    """Delete only identities created by this test, after same-session proof."""
+    with Session(get_engine()) as session:
+        assert session.scalar(text("SELECT current_database()")) == "second_brain_test"
+        if _owned_capture_ids:
+            resulting_source_ids = session.scalars(
+                select(CaptureItem.resulting_source_id).where(
+                    CaptureItem.id.in_(_owned_capture_ids),
+                    CaptureItem.resulting_source_id.is_not(None),
+                )
+            ).all()
+            _owned_source_ids.update(resulting_source_ids)
+            session.execute(
+                delete(CaptureItem).where(CaptureItem.id.in_(_owned_capture_ids))
+            )
+        if _owned_source_ids:
+            session.execute(delete(Source).where(Source.id.in_(_owned_source_ids)))
+        session.commit()
+    _owned_capture_ids.clear()
+    _owned_source_ids.clear()
+
 
 @pytest.fixture(autouse=True)
 def clean_conversion_rows(test_database_url: str) -> Generator[None, None, None]:
     verify_connected_test_database(test_database_url)
-    with Session(get_engine()) as session:
-        session.execute(delete(CaptureItem))
-        session.execute(delete(SourceChunk))
-        session.execute(delete(SourceDocument))
-        session.execute(delete(Source).where(Source.source_type == "capture"))
-        session.commit()
+    _cleanup_owned_rows()
     yield
-    verify_connected_test_database(test_database_url)
-    with Session(get_engine()) as session:
-        session.execute(delete(CaptureItem))
-        session.execute(delete(SourceChunk))
-        session.execute(delete(SourceDocument))
-        session.execute(delete(Source).where(Source.source_type == "capture"))
-        session.commit()
+    _cleanup_owned_rows()
 
 
 def _client() -> TestClient:
@@ -104,7 +120,9 @@ def _create(
         headers={"Idempotency-Key": f"cp119-{uuid.uuid4()}"},
     )
     assert response.status_code == 201
-    return response.json()
+    created = response.json()
+    _owned_capture_ids.add(uuid.UUID(created["id"]))
+    return created
 
 
 def _convert(
@@ -113,13 +131,16 @@ def _convert(
     project_id: uuid.UUID | None,
     revision: int | None = None,
 ) -> Any:
-    return client.post(
+    response = client.post(
         f"/capture-items/{item['id']}/convert-to-source",
         json={
             "scope": _scope(project_id),
             "revision": item["revision"] if revision is None else revision,
         },
     )
+    if response.status_code == 200:
+        _owned_source_ids.add(uuid.UUID(response.json()["source"]["id"]))
+    return response
 
 
 class EmptyProvider:
@@ -219,6 +240,9 @@ def _seed_source(project_id: object) -> uuid.UUID:
                 )
             )
         session.commit()
+        _owned_source_ids.add(source.id)
+        if project_id is not _LEGACY:
+            _owned_capture_ids.add(identity)
         return source.id
 
 
@@ -256,6 +280,243 @@ def test_proposal_generation_distinguishes_omitted_null_and_project_scope() -> N
         generate(assigned_id, {"project_id": str(other_id)}),
         generate(assigned_id, {"project_id": str(project_id)}),
     ] == [404, 404, 404, 200]
+
+
+@pytest.mark.cp125_security
+def test_extraction_reconciliation_exact_identity_and_scope_substitution_matrix() -> (
+    None
+):
+    project_id, other_id = _project(), _project()
+    source_id = _seed_source(project_id)
+    other_source_id = _seed_source(other_id)
+    operation_id = uuid.uuid4()
+
+    class CountingProvider(OneProposalProvider):
+        calls = 0
+
+        def extract(
+            self,
+            instructions: str,
+            chunks: list[ChunkSnapshot],
+            max_proposals_per_chunk: int,
+        ) -> ExtractionResult:
+            self.calls += 1
+            return super().extract(instructions, chunks, max_proposals_per_chunk)
+
+    provider = CountingProvider()
+    dependency_resolutions = 0
+
+    def resolve_provider() -> CountingProvider:
+        nonlocal dependency_resolutions
+        dependency_resolutions += 1
+        return provider
+
+    app = create_app()
+    app.dependency_overrides[get_extraction_provider] = resolve_provider
+    client = TestClient(app)
+    generated = client.post(
+        f"/sources/{source_id}/memory-proposals",
+        json={"operation_id": str(operation_id), "project_id": str(project_id)},
+    )
+    assert generated.status_code == 200
+    identity = generated.json()
+    endpoint = (
+        f"/sources/{source_id}/memory-proposal-operations/{operation_id}/reconcile"
+    )
+    exact = {
+        "project_id": str(project_id),
+        "run_id": identity["id"],
+        "document_id": identity["document_id"],
+        "provider": identity["provider"],
+        "model": identity["model"],
+        "prompt_version": identity["prompt_version"],
+        "input_hash": identity["input_hash"],
+    }
+    exact_response = client.post(endpoint, json=exact)
+    assert exact_response.status_code == 200
+    assert exact_response.json()["operation_id"] == str(operation_id)
+
+    unassigned_id = _seed_source(None)
+    unassigned_operation = uuid.uuid4()
+    assert (
+        client.post(
+            f"/sources/{unassigned_id}/memory-proposals",
+            json={"operation_id": str(unassigned_operation), "project_id": None},
+        ).status_code
+        == 200
+    )
+    unassigned_endpoint = (
+        f"/sources/{unassigned_id}/memory-proposal-operations/"
+        f"{unassigned_operation}/reconcile"
+    )
+    assert (
+        client.post(unassigned_endpoint, json={"project_id": None}).status_code == 200
+    )
+
+    legacy_id = _seed_source(_LEGACY)
+    legacy_operation = uuid.uuid4()
+    assert (
+        client.post(
+            f"/sources/{legacy_id}/memory-proposals",
+            json={"operation_id": str(legacy_operation)},
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            f"/sources/{legacy_id}/memory-proposal-operations/"
+            f"{legacy_operation}/reconcile",
+            json={},
+        ).status_code
+        == 200
+    )
+    relevant_source_ids = {source_id, other_source_id, unassigned_id, legacy_id}
+    relevant_operation_ids = {
+        operation_id,
+        unassigned_operation,
+        legacy_operation,
+    }
+
+    def persisted_snapshot() -> tuple[object, ...]:
+        def rows(model: type[Any], values: list[Any]) -> tuple[tuple[object, ...], ...]:
+            columns = tuple(model.__table__.columns)
+            return tuple(
+                tuple(getattr(row, column.name) for column in columns) for row in values
+            )
+
+        with Session(get_engine()) as session:
+            operations = session.scalars(
+                select(MemoryExtractionOperation)
+                .where(MemoryExtractionOperation.id.in_(relevant_operation_ids))
+                .order_by(MemoryExtractionOperation.id)
+            ).all()
+            run_ids = {row.run_id for row in operations}
+            return (
+                rows(
+                    MemoryExtractionRun,
+                    list(
+                        session.scalars(
+                            select(MemoryExtractionRun)
+                            .where(MemoryExtractionRun.id.in_(run_ids))
+                            .order_by(MemoryExtractionRun.id)
+                        ).all()
+                    ),
+                ),
+                rows(MemoryExtractionOperation, list(operations)),
+                rows(
+                    MemoryProposal,
+                    list(
+                        session.scalars(
+                            select(MemoryProposal)
+                            .where(MemoryProposal.run_id.in_(run_ids))
+                            .order_by(MemoryProposal.id)
+                        ).all()
+                    ),
+                ),
+                rows(
+                    Source,
+                    list(
+                        session.scalars(
+                            select(Source)
+                            .where(Source.id.in_(relevant_source_ids))
+                            .order_by(Source.id)
+                        ).all()
+                    ),
+                ),
+                rows(
+                    CaptureItem,
+                    list(
+                        session.scalars(
+                            select(CaptureItem)
+                            .where(
+                                CaptureItem.resulting_source_id.in_(relevant_source_ids)
+                            )
+                            .order_by(CaptureItem.id)
+                        ).all()
+                    ),
+                ),
+            )
+
+    before = persisted_snapshot()
+
+    substitutions = [
+        (endpoint, {**exact, "run_id": str(uuid.uuid4())}),
+        (endpoint, {**exact, "document_id": str(uuid.uuid4())}),
+        (endpoint, {**exact, "provider": "substituted"}),
+        (endpoint, {**exact, "model": "substituted"}),
+        (endpoint, {**exact, "prompt_version": "substituted"}),
+        (endpoint, {**exact, "input_hash": "b" * 64}),
+        (
+            endpoint.replace(str(operation_id), str(uuid.uuid4())),
+            exact,
+        ),
+        (
+            endpoint.replace(str(source_id), str(other_source_id)),
+            {**exact, "project_id": str(other_id)},
+        ),
+        (endpoint, {**exact, "project_id": str(other_id)}),
+        (endpoint, {**exact, "project_id": None}),
+        (endpoint, {key: value for key, value in exact.items() if key != "project_id"}),
+        (unassigned_endpoint, {"project_id": str(project_id)}),
+    ]
+    for substituted_endpoint, body in substitutions:
+        denied = client.post(substituted_endpoint, json=body)
+        assert denied.status_code in {404, 409}
+        assert set(denied.json()) == {"detail"}
+        assert persisted_snapshot() == before
+
+    assert dependency_resolutions == 3
+    assert provider.calls == 3
+
+
+@pytest.mark.cp125_security
+def test_reconciliation_before_run_uuid_is_read_only_and_does_not_duplicate_cost() -> (
+    None
+):
+    project_id = _project()
+    source_id = _seed_source(project_id)
+    operation_id = uuid.uuid4()
+    entered, release = threading.Event(), threading.Event()
+
+    class BarrierProvider(EmptyProvider):
+        calls = 0
+
+        def extract(
+            self,
+            instructions: str,
+            chunks: list[ChunkSnapshot],
+            max_proposals_per_chunk: int,
+        ) -> ExtractionResult:
+            self.calls += 1
+            entered.set()
+            assert release.wait(timeout=10)
+            return super().extract(instructions, chunks, max_proposals_per_chunk)
+
+    provider = BarrierProvider()
+    app = create_app()
+    app.dependency_overrides[get_extraction_provider] = lambda: provider
+    client = TestClient(app)
+    body = {"operation_id": str(operation_id), "project_id": str(project_id)}
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        generation = pool.submit(
+            client.post, f"/sources/{source_id}/memory-proposals", json=body
+        )
+        assert entered.wait(timeout=10)
+        reconciled = client.post(
+            f"/sources/{source_id}/memory-proposal-operations/{operation_id}/reconcile",
+            json={"project_id": str(project_id)},
+        )
+        assert reconciled.status_code == 200
+        assert reconciled.json()["run_status"] == "pending"
+        duplicate = client.post(
+            f"/sources/{source_id}/memory-proposals",
+            json={"operation_id": str(uuid.uuid4()), "project_id": str(project_id)},
+        )
+        assert duplicate.status_code == 409
+        release.set()
+        completed = generation.result(timeout=10)
+    assert completed.status_code == 200
+    assert provider.calls == 1
 
 
 @pytest.mark.cp121_security
@@ -674,6 +935,7 @@ def test_unscoped_source_document_ingestion_and_link_boundaries_fail_closed() ->
         )
         session.add(legacy_capture_type)
         session.commit()
+        _owned_source_ids.add(legacy_capture_type.id)
 
     listed = client.get("/sources").json()
     assert source_id not in {row["id"] for row in listed}
@@ -1133,6 +1395,7 @@ def test_cap16_conversion_win_closes_old_new_visibility_and_downstream_paths(
                 reopen_context(
                     session, ContextScope(project_id=project_b), row.provenance
                 )
+        assert session.scalar(text("SELECT current_database()")) == "second_brain_test"
         with pytest.raises(IntegrityError):
             session.execute(delete(Project).where(Project.id == project_a))
             session.commit()

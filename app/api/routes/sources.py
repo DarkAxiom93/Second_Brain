@@ -11,16 +11,18 @@ from fastapi import (
     Form,
     HTTPException,
     Query,
+    Response,
     UploadFile,
     status,
 )
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.db.dependencies import get_db_session
 from app.extraction.dependencies import get_extraction_provider
 from app.extraction.provider import ExtractionProvider
-from app.extraction.service import ExtractionHTTPError, generate
+from app.extraction.service import ExtractionHTTPError, generate, reconcile
 from app.ingestion.files import (
     DocumentExtractionError,
     DocumentTooLargeError,
@@ -35,6 +37,10 @@ from app.models.source import Source
 from app.models.source_chunk import SourceChunk
 from app.repositories import sources as source_repository
 from app.schemas.memory_proposal import (
+    ExtractionConfigurationRead,
+    ExtractionReconciliationRead,
+    ExtractionReconciliationRequest,
+    LegacyMemoryProposalGenerationRead,
     MemoryProposalGenerationRead,
     MemoryProposalGenerationRequest,
 )
@@ -59,18 +65,21 @@ def database_unavailable() -> HTTPException:
 
 
 @router.post(
-    "/{source_id}/memory-proposals", response_model=MemoryProposalGenerationRead
+    "/{source_id}/memory-proposals",
+    response_model=MemoryProposalGenerationRead | LegacyMemoryProposalGenerationRead,
 )
 def generate_memory_proposals(
     source_id: uuid.UUID,
     request: MemoryProposalGenerationRequest,
     session: Annotated[Session, Depends(get_db_session)],
     provider: Annotated[ExtractionProvider | None, Depends(get_extraction_provider)],
-) -> MemoryProposalGenerationRead:
+    response: Response,
+) -> MemoryProposalGenerationRead | LegacyMemoryProposalGenerationRead:
     """Explicitly generate pending proposals from one bounded chunk batch."""
     try:
         result = generate(
             session,
+            operation_id=request.operation_id,
             source_id=source_id,
             project_id=request.project_id,
             source_scope=(
@@ -84,9 +93,14 @@ def generate_memory_proposals(
             provider=provider,
         )
     except ExtractionHTTPError as exc:
-        raise HTTPException(status_code=exc.status, detail=exc.detail) from None
+        raise HTTPException(
+            status_code=exc.status,
+            detail=exc.detail,
+            headers={"X-Second-Brain-Error-Code": exc.code.value},
+        ) from None
     run = result.run
-    return MemoryProposalGenerationRead(
+    response.headers["X-Second-Brain-Operation-ID"] = str(result.operation_id)
+    legacy_response = LegacyMemoryProposalGenerationRead(
         id=run.id,
         document_id=run.document_id,
         project_id=run.project_id,
@@ -102,6 +116,82 @@ def generate_memory_proposals(
         updated_at=run.updated_at,
         proposal_count=result.proposal_count,
         generation_status=result.generation_status,  # type: ignore[arg-type]
+    )
+    if "operation_id" not in request.model_fields_set:
+        return legacy_response
+    return MemoryProposalGenerationRead(
+        operation_id=result.operation_id,
+        attempt=run.attempt,
+        **legacy_response.model_dump(),
+    )
+
+
+@router.get("/extraction-configuration", response_model=ExtractionConfigurationRead)
+def extraction_configuration() -> ExtractionConfigurationRead:
+    """Return content-free local configuration, never live provider readiness."""
+    settings = get_settings()
+    configured = bool(
+        settings.openai_api_key and settings.openai_api_key.get_secret_value().strip()
+    )
+    return ExtractionConfigurationRead(
+        provider=settings.extraction_provider,
+        model=settings.extraction_model,
+        prompt_version=settings.extraction_prompt_version,
+        locally_configured=configured,
+        provider_verified=False,
+        timeout_seconds=settings.extraction_timeout_seconds,
+    )
+
+
+@router.post(
+    "/{source_id}/memory-proposal-operations/{operation_id}/reconcile",
+    response_model=ExtractionReconciliationRead,
+)
+def reconcile_memory_proposal_operation(
+    source_id: uuid.UUID,
+    operation_id: uuid.UUID,
+    request: ExtractionReconciliationRequest,
+    session: Annotated[Session, Depends(get_db_session)],
+) -> ExtractionReconciliationRead:
+    """Return one exact authorized content-free extraction status."""
+    scope = (
+        request.project_id if "project_id" in request.model_fields_set else LEGACY_ONLY
+    )
+    try:
+        result = reconcile(
+            session,
+            source_id=source_id,
+            operation_id=operation_id,
+            source_scope=scope,
+            expected={
+                "run_id": request.run_id,
+                "document_id": request.document_id,
+                "provider": request.provider,
+                "model": request.model,
+                "prompt_version": request.prompt_version,
+                "input_hash": request.input_hash,
+            },
+        )
+    except ExtractionHTTPError as exc:
+        raise HTTPException(
+            status_code=exc.status,
+            detail=exc.detail,
+            headers={"X-Second-Brain-Error-Code": exc.code.value},
+        ) from None
+    return ExtractionReconciliationRead(
+        operation_id=result.operation_id,
+        run_id=result.run_id,
+        document_id=result.document_id,
+        project_id=result.project_id,
+        provider=result.provider,
+        model=result.model,
+        prompt_version=result.prompt_version,
+        input_hash=result.input_hash,
+        attempt=result.attempt,
+        run_status=result.run_status,  # type: ignore[arg-type]
+        error_code=result.error_code,
+        started_at=result.started_at,
+        completed_at=result.completed_at,
     )
 
 

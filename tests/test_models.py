@@ -33,6 +33,7 @@ def test_metadata_contains_only_approved_tables() -> None:
         "source_documents",
         "source_chunks",
         "memory_extraction_runs",
+        "memory_extraction_operations",
         "memory_proposals",
         "agent_runs",
         "agent_steps",
@@ -68,6 +69,7 @@ def test_memory_extraction_run_schema() -> None:
         "model",
         "prompt_version",
         "input_hash",
+        "attempt",
         "run_status",
         "error_code",
         "started_at",
@@ -88,6 +90,7 @@ def test_memory_extraction_run_schema() -> None:
     }
     assert set(checks) == {
         "ck_memory_extraction_runs_input_hash_format",
+        "ck_memory_extraction_runs_attempt",
         "ck_memory_extraction_runs_run_status",
     }
     assert "{64}" in checks["ck_memory_extraction_runs_input_hash_format"]

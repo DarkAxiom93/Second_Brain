@@ -1,19 +1,20 @@
 """Integration tests for the pgvector baseline migration."""
 
-from alembic import command
+import uuid
+
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 from sqlalchemy import inspect, text
 
 from app.db.session import get_engine
-from tests.integration.conftest import verify_connected_test_database
+from tests.integration.conftest import run_verified_alembic
 
 
 def test_alembic_upgrade_reaches_head(migrated_test_database: None) -> None:
     with get_engine().connect() as connection:
         revision = connection.scalar(text("SELECT version_num FROM alembic_version"))
 
-    assert revision == "0017_capture_items"
+    assert revision == "0018_extraction_reconciliation"
 
 
 def test_alembic_version_table_exists(migrated_test_database: None) -> None:
@@ -45,6 +46,7 @@ def test_only_approved_application_tables_exist(migrated_test_database: None) ->
         "source_documents",
         "source_chunks",
         "memory_extraction_runs",
+        "memory_extraction_operations",
         "memory_proposals",
         "agent_runs",
         "agent_steps",
@@ -119,7 +121,10 @@ def test_migration_graph_has_expected_single_head(
     alembic_config: Config,
 ) -> None:
     script = ScriptDirectory.from_config(alembic_config)
-    assert script.get_heads() == ["0017_capture_items"]
+    assert script.get_heads() == ["0018_extraction_reconciliation"]
+    assert script.get_revision("0018_extraction_reconciliation").down_revision == (
+        "0017_capture_items"
+    )
     assert script.get_revision("0017_capture_items").down_revision == (
         "0016_calendar_event_observations"
     )
@@ -164,9 +169,13 @@ def test_automation_migration_test_database_downgrade_upgrade_lifecycle(
     test_database_url: str,
     alembic_config: Config,
 ) -> None:
-    verify_connected_test_database(test_database_url)
     try:
-        command.downgrade(alembic_config, "0010_agent_runtime_persistence")
+        run_verified_alembic(
+            test_database_url,
+            alembic_config,
+            "downgrade",
+            "0010_agent_runtime_persistence",
+        )
         assert not inspect(get_engine()).has_table("automations")
         with get_engine().connect() as connection:
             assert (
@@ -174,7 +183,7 @@ def test_automation_migration_test_database_downgrade_upgrade_lifecycle(
                 == "0010_agent_runtime_persistence"
             )
     finally:
-        command.upgrade(alembic_config, "head")
+        run_verified_alembic(test_database_url, alembic_config, "upgrade", "head")
     assert inspect(get_engine()).has_table("automations")
 
 
@@ -183,11 +192,20 @@ def test_capture_migration_upgrades_exact_0016_to_0017(
     test_database_url: str,
     alembic_config: Config,
 ) -> None:
-    verify_connected_test_database(test_database_url)
     try:
-        command.downgrade(alembic_config, "0016_calendar_event_observations")
+        run_verified_alembic(
+            test_database_url,
+            alembic_config,
+            "downgrade",
+            "0016_calendar_event_observations",
+        )
         assert not inspect(get_engine()).has_table("capture_items")
-        command.upgrade(alembic_config, "0017_capture_items")
+        run_verified_alembic(
+            test_database_url,
+            alembic_config,
+            "upgrade",
+            "0017_capture_items",
+        )
         assert inspect(get_engine()).has_table("capture_items")
         with get_engine().connect() as connection:
             assert (
@@ -195,4 +213,125 @@ def test_capture_migration_upgrades_exact_0016_to_0017(
                 == "0017_capture_items"
             )
     finally:
-        command.upgrade(alembic_config, "head")
+        run_verified_alembic(test_database_url, alembic_config, "upgrade", "head")
+
+
+def test_extraction_reconciliation_migration_preserves_runs_and_lifecycle(
+    migrated_test_database: None,
+    test_database_url: str,
+    alembic_config: Config,
+) -> None:
+    source_id, document_id = uuid.uuid4(), uuid.uuid4()
+    failed_id, pending_id = uuid.uuid4(), uuid.uuid4()
+    try:
+        run_verified_alembic(
+            test_database_url,
+            alembic_config,
+            "downgrade",
+            "0017_capture_items",
+        )
+        with get_engine().begin() as connection:
+            assert connection.scalar(text("SELECT current_database()")) == (
+                "second_brain_test"
+            )
+            connection.execute(
+                text(
+                    "INSERT INTO sources (id, source_type, name) "
+                    "VALUES (:id, 'note', :name)"
+                ),
+                {"id": source_id, "name": f"cp125-migration-{source_id}"},
+            )
+            connection.execute(
+                text(
+                    "INSERT INTO source_documents "
+                    "(id, source_id, media_type, ingestion_status) "
+                    "VALUES (:id, :source_id, 'text/plain', 'extracted')"
+                ),
+                {"id": document_id, "source_id": source_id},
+            )
+            connection.execute(
+                text(
+                    "INSERT INTO memory_extraction_runs "
+                    "(id, document_id, provider, model, prompt_version, input_hash, "
+                    "run_status, error_code) VALUES "
+                    "(:failed, :document, 'openai', 'legacy-failed', 'v1', :hash1, "
+                    "'failed', 'invalid_provider_response'), "
+                    "(:pending, :document, 'openai', 'legacy-pending', 'v1', :hash2, "
+                    "'pending', NULL)"
+                ),
+                {
+                    "failed": failed_id,
+                    "pending": pending_id,
+                    "document": document_id,
+                    "hash1": "a" * 64,
+                    "hash2": "b" * 64,
+                },
+            )
+        run_verified_alembic(test_database_url, alembic_config, "upgrade", "head")
+        with get_engine().connect() as connection:
+            rows = connection.execute(
+                text(
+                    "SELECT id, attempt, run_status, error_code "
+                    "FROM memory_extraction_runs WHERE id IN (:failed, :pending) "
+                    "ORDER BY model"
+                ),
+                {"failed": failed_id, "pending": pending_id},
+            ).all()
+        assert {(row.attempt, row.run_status, row.error_code) for row in rows} == {
+            (1, "failed", "invalid_provider_response"),
+            (1, "pending", None),
+        }
+
+        inspector = inspect(get_engine())
+        assert inspector.has_table("memory_extraction_operations")
+        operation_columns = {
+            column["name"]: column
+            for column in inspector.get_columns("memory_extraction_operations")
+        }
+        assert operation_columns["id"]["nullable"] is False
+        assert operation_columns["run_id"]["nullable"] is False
+        assert operation_columns["project_id"]["nullable"] is True
+        assert {
+            index["name"]
+            for index in inspector.get_indexes("memory_extraction_operations")
+        } == {"ix_memory_extraction_operations_run_id"}
+        assert {
+            (tuple(fk["constrained_columns"]), fk["referred_table"])
+            for fk in inspector.get_foreign_keys("memory_extraction_operations")
+        } == {
+            (("run_id",), "memory_extraction_runs"),
+            (("source_id",), "sources"),
+            (("document_id",), "source_documents"),
+            (("project_id",), "projects"),
+        }
+
+        run_verified_alembic(
+            test_database_url,
+            alembic_config,
+            "downgrade",
+            "0017_capture_items",
+        )
+        assert not inspect(get_engine()).has_table("memory_extraction_operations")
+        with get_engine().connect() as connection:
+            preserved = connection.execute(
+                text(
+                    "SELECT run_status, error_code FROM memory_extraction_runs "
+                    "WHERE id IN (:failed, :pending)"
+                ),
+                {"failed": failed_id, "pending": pending_id},
+            ).all()
+        assert {(row.run_status, row.error_code) for row in preserved} == {
+            ("failed", "invalid_provider_response"),
+            ("pending", None),
+        }
+        run_verified_alembic(test_database_url, alembic_config, "upgrade", "head")
+    finally:
+        run_verified_alembic(test_database_url, alembic_config, "upgrade", "head")
+        with get_engine().begin() as connection:
+            assert connection.scalar(text("SELECT current_database()")) == (
+                "second_brain_test"
+            )
+            connection.execute(
+                text("DELETE FROM sources WHERE id = :source_id"),
+                {"source_id": source_id},
+            )

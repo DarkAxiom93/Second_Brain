@@ -3,7 +3,6 @@
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from alembic import command
 from alembic.config import Config
 from sqlalchemy import inspect, text
 from sqlalchemy.orm import Session
@@ -11,14 +10,15 @@ from sqlalchemy.orm import Session
 from app.db.session import get_engine
 from app.models import Memory
 from app.repositories.memories import list_memories
-from tests.integration.conftest import verify_connected_test_database
+from tests.integration.conftest import run_verified_alembic
 
 
 def test_search_migration_lifecycle_preserves_rows(
     test_database_url: str, alembic_config: Config
 ) -> None:
-    verify_connected_test_database(test_database_url)
-    command.downgrade(alembic_config, "0004_memory_metadata")
+    run_verified_alembic(
+        test_database_url, alembic_config, "downgrade", "0004_memory_metadata"
+    )
     memory_id = uuid.uuid4()
     with get_engine().begin() as connection:
         connection.execute(
@@ -28,7 +28,9 @@ def test_search_migration_lifecycle_preserves_rows(
             ),
             {"id": memory_id},
         )
-    command.upgrade(alembic_config, "0005_memory_search")
+    run_verified_alembic(
+        test_database_url, alembic_config, "upgrade", "0005_memory_search"
+    )
     inspector = inspect(get_engine())
     assert "search_vector" in {
         column["name"] for column in inspector.get_columns("memories")
@@ -47,7 +49,9 @@ def test_search_migration_lifecycle_preserves_rows(
             )
             == 1
         )
-    command.downgrade(alembic_config, "0004_memory_metadata")
+    run_verified_alembic(
+        test_database_url, alembic_config, "downgrade", "0004_memory_metadata"
+    )
     inspector = inspect(get_engine())
     assert "search_vector" not in {
         column["name"] for column in inspector.get_columns("memories")
@@ -59,7 +63,7 @@ def test_search_migration_lifecycle_preserves_rows(
             )
             == 1
         )
-    command.upgrade(alembic_config, "head")
+    run_verified_alembic(test_database_url, alembic_config, "upgrade", "head")
 
 
 def test_search_fields_syntax_ranking_filters_pagination_and_updates(

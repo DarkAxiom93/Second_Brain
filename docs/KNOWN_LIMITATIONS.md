@@ -110,9 +110,11 @@ executable capability has started.
 - Proposal generation currently uses the generic five-second frontend timeout
   although extraction defaults to 60 seconds and supports up to 300. Credential
   presence proves configuration, not live readiness. Client abandonment or
-  process interruption can leave an identity pending without extraction-specific
-  status/cancellation/recovery; a local timeout must not be treated as provider
-  cancellation or followed by automatic retry.
+  process interruption can leave an identity pending. CP125 adds exact,
+  content-free reconciliation but deliberately retains pending when no
+  authoritative terminal outcome can be proven. A local timeout is not provider
+  cancellation; there is no time-based failure, automatic retry, or recovery
+  worker.
 - There is no one-click owned Windows launcher, stop script, or explicit shortcut
   installer. English is the only complete UI language; Hebrew localization,
   intentional RTL, installed-browser bidi acceptance, and a separate Hebrew

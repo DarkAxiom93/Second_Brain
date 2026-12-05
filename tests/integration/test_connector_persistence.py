@@ -7,7 +7,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from alembic import command
 from alembic.config import Config
 from sqlalchemy import delete, inspect, select, text
 from sqlalchemy.exc import IntegrityError
@@ -26,7 +25,10 @@ from app.repositories.connectors import (
     increment_account_revision,
     record_item_revision,
 )
-from tests.integration.conftest import verify_connected_test_database
+from tests.integration.conftest import (
+    run_verified_alembic,
+    verify_connected_test_database,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -319,7 +321,12 @@ def test_connector_migration_test_database_lifecycle(
 ) -> None:
     verify_connected_test_database(test_database_url)
     try:
-        command.downgrade(alembic_config, "0011_automation_persistence")
+        run_verified_alembic(
+            test_database_url,
+            alembic_config,
+            "downgrade",
+            "0011_automation_persistence",
+        )
         assert not inspect(get_engine()).has_table("connector_accounts")
         with get_engine().connect() as connection:
             assert (
@@ -327,5 +334,5 @@ def test_connector_migration_test_database_lifecycle(
                 == "0011_automation_persistence"
             )
     finally:
-        command.upgrade(alembic_config, "head")
+        run_verified_alembic(test_database_url, alembic_config, "upgrade", "head")
     assert inspect(get_engine()).has_table("external_items")

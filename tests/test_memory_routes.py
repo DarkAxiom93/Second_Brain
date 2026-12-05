@@ -575,6 +575,8 @@ def test_memory_paths_and_existing_endpoints_are_registered(
         "/sources/{source_id}/document/text",
         "/sources/{source_id}/memories",
         "/sources/{source_id}/memory-proposals",
+        "/sources/extraction-configuration",
+        "/sources/{source_id}/memory-proposal-operations/{operation_id}/reconcile",
         "/sources/{source_id}/documents",
         "/source-documents/{document_id}",
         "/source-documents/{document_id}/chunks",

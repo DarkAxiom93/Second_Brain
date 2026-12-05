@@ -14,7 +14,8 @@ Detailed Task architecture is deferred to CP134. CP124 adds no executable change
 Second Brain is a local, Windows-hosted FastAPI application. PostgreSQL 16 with
 pgvector runs in Docker Compose. Application persistence uses synchronous
 SQLAlchemy 2 sessions and Alembic migrations; the current head is
-`0017_capture_items`.
+`0018_extraction_reconciliation` (the published V1.7 recovery baseline remains
+`0017_capture_items`).
 
 Checkpoint 118 exposes the loopback-only Capture Inbox API over the CP117
 persistence boundary. Every non-create operation carries exactly one current
@@ -397,6 +398,10 @@ service worker, or provider integration.
 - `SourceDocument` stores TXT/PDF ingestion metadata and extracted text;
   `SourceChunk` stores ordered evidence ranges.
 - `MemoryExtractionRun` records a deterministic AI extraction attempt;
+  `MemoryExtractionOperation` binds a caller-known UUID to exactly one run
+  attempt, Source/document, authoritative Source scope, provider/model/prompt
+  version, and canonical input hash. The binding is committed before provider
+  latency, and attempt equality fences stale finalizers from later retries.
   `MemoryProposal` stores immutable evidence snapshots and review state.
 - Memory retrieval supports lexical PostgreSQL text search, semantic pgvector
   search, and hybrid Reciprocal Rank Fusion (RRF).

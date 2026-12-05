@@ -149,3 +149,18 @@ scores, cosine distances, vectors, dimensions, SQL, prompts, provider responses,
 secrets, and exception text remain private. Existing search and Answer request,
 response, ranking, filtering, pagination, provider, and error contracts remain
 unchanged.
+
+## Extraction operation reconciliation
+
+`POST /sources/{source_id}/memory-proposals` accepts an additive caller-known
+`operation_id` UUID and returns it with the run attempt. Typed extraction
+failures retain the established safe `detail` and add the closed
+`X-Second-Brain-Error-Code` header. `POST /sources/{source_id}/memory-proposal-
+operations/{operation_id}/reconcile` is a bounded, content-free, read-only
+status projection. Its request preserves omitted legacy scope versus explicit
+`project_id: null`, revalidates Source authority, and may supply exact run,
+document, provider, model, prompt-version, and input-hash expectations. It never
+resolves a provider or credential and never initiates extraction. GET
+`/sources/extraction-configuration` exposes only allowlisted local metadata;
+credential presence may set `locally_configured` but never
+`provider_verified`.

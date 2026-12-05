@@ -23,7 +23,11 @@ def create_app() -> FastAPI:
     ) -> Response:
         # Pydantic's normal 422 body echoes rejected input. Connector input may be
         # secret-shaped, so this boundary returns one closed content-free error.
-        if request.url.path.startswith(
+        extraction_request = request.method == "POST" and (
+            request.url.path.endswith("/memory-proposals")
+            or "/memory-proposal-operations/" in request.url.path
+        )
+        if extraction_request or request.url.path.startswith(
             (
                 "/connector-accounts",
                 "/calendar-accounts",
@@ -39,6 +43,8 @@ def create_app() -> FastAPI:
                         if request.url.path.startswith("/context-hub")
                         else "invalid capture request"
                         if request.url.path.startswith("/capture-items")
+                        else "invalid extraction request"
+                        if extraction_request
                         else "invalid connector account request"
                     )
                 },

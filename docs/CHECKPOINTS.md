@@ -136,8 +136,8 @@ history. A dash means Alembic had not yet been introduced.
 | 121 | CAP01-CAP18 Capture security and evaluation gate | Approved and complete; 44 unique selectors | `0017_capture_items` | `5e84b7b` |
 | 122 | Joined Capture acceptance and cleanup safety | Approved and complete after CI remediation | `0017_capture_items` | `b25f8fa` |
 | 123 | Local V1.7 release hardening | Approved and complete; subsequently published | `0017_capture_items` | `64769f6` |
-| 124 | Local V1.8 architecture and threat model | In review | `0017_capture_items` | This commit |
-| 125 | Extraction backend reliability and reconciliation | Planned | `0017_capture_items` | - |
+| 124 | Local V1.8 architecture and threat model | Approved and complete after human review | `0017_capture_items` | `4b8c617` |
+| 125 | Extraction backend reliability and reconciliation | Implementation complete; destructive verification and review pending | `0018_extraction_reconciliation` | This commit |
 | 126 | Extraction frontend reliability and acceptance | Planned | `0017_capture_items` | - |
 | 127 | Windows launcher implementation | Planned | `0017_capture_items` | - |
 | 128 | Launcher security and installed acceptance | Planned | `0017_capture_items` | - |

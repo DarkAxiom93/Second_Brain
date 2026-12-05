@@ -4,7 +4,6 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from alembic import command
 from alembic.config import Config
 from sqlalchemy import inspect, text
 from sqlalchemy.exc import IntegrityError
@@ -12,7 +11,10 @@ from sqlalchemy.orm import Session
 
 from app.db.session import get_engine, reset_database_state
 from app.models import Memory, MemorySource, Project, Source
-from tests.integration.conftest import verify_connected_test_database
+from tests.integration.conftest import (
+    run_verified_alembic,
+    verify_connected_test_database,
+)
 
 ALLOWED_TYPES = (
     "working",
@@ -40,8 +42,7 @@ METADATA_COLUMNS = {
 def test_metadata_migration_lifecycle_preserves_rows(
     test_database_url: str, alembic_config: Config
 ) -> None:
-    verify_connected_test_database(test_database_url)
-    command.downgrade(alembic_config, "0003_sources")
+    run_verified_alembic(test_database_url, alembic_config, "downgrade", "0003_sources")
     engine = get_engine()
     with engine.begin() as connection:
         connection.execute(text("DELETE FROM memory_sources"))
@@ -51,7 +52,9 @@ def test_metadata_migration_lifecycle_preserves_rows(
             text("INSERT INTO memories (id, content) VALUES (:id, 'legacy')"),
             {"id": memory_id},
         )
-    command.upgrade(alembic_config, "0004_memory_metadata")
+    run_verified_alembic(
+        test_database_url, alembic_config, "upgrade", "0004_memory_metadata"
+    )
     with engine.connect() as connection:
         row = (
             connection.execute(
@@ -70,7 +73,7 @@ def test_metadata_migration_lifecycle_preserves_rows(
             connection.scalar(text("SELECT version_num FROM alembic_version"))
             == "0004_memory_metadata"
         )
-    command.downgrade(alembic_config, "0003_sources")
+    run_verified_alembic(test_database_url, alembic_config, "downgrade", "0003_sources")
     inspector = inspect(engine)
     assert not (
         METADATA_COLUMNS
@@ -90,7 +93,7 @@ def test_metadata_migration_lifecycle_preserves_rows(
             )
             == 1
         )
-    command.upgrade(alembic_config, "head")
+    run_verified_alembic(test_database_url, alembic_config, "upgrade", "head")
     reset_database_state()
 
 
