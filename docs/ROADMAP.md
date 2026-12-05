@@ -352,3 +352,19 @@ vulnerabilities and added seven Router regression cases. CP123 release commit
 (`47316960857`). Local V1.7 was published as `v1.7.0` at
 `2026-12-04T11:41:16Z`; it is current, and V1.6 is the preceding recovery
 release.
+
+## Local V1.8 - Personal Action & Command Center
+
+Checkpoint 124 proposes the documentation-only
+[Local V1.8 roadmap](V1_8_PERSONAL_ACTION_COMMAND_CENTER_ROADMAP.md) and closed
+[V18-01-V18-18 threat model](V1_8_PERSONAL_ACTION_COMMAND_CENTER_THREAT_MODEL.md).
+Phase A covers provider reliability, Windows launcher, English/Hebrew localization
+and bidi, installed-browser/Hebrew retrieval gates, and Capture usability. Phase
+B covers manual Tasks, explicit Capture-to-Task, and a deterministic read-only
+Personal Command Center.
+
+The reviewed sequence is CP125-126 provider reliability; CP127-128 launcher;
+CP129-131 localization/browser/retrieval; CP132-133 Capture usability; CP134 Task
+architecture; CP135-136 Task implementation; CP137 Command Center; CP138 security
+gate; CP139 joined acceptance; and CP140 hardening. CP124 starts no executable
+work and leaves V1.7 current and V1.6 as the preceding recovery release.

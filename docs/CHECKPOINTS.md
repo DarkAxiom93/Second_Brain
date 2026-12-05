@@ -136,6 +136,23 @@ history. A dash means Alembic had not yet been introduced.
 | 121 | CAP01-CAP18 Capture security and evaluation gate | Approved and complete; 44 unique selectors | `0017_capture_items` | `5e84b7b` |
 | 122 | Joined Capture acceptance and cleanup safety | Approved and complete after CI remediation | `0017_capture_items` | `b25f8fa` |
 | 123 | Local V1.7 release hardening | Approved and complete; subsequently published | `0017_capture_items` | `64769f6` |
+| 124 | Local V1.8 architecture and threat model | In review | `0017_capture_items` | This commit |
+| 125 | Extraction backend reliability and reconciliation | Planned | `0017_capture_items` | - |
+| 126 | Extraction frontend reliability and acceptance | Planned | `0017_capture_items` | - |
+| 127 | Windows launcher implementation | Planned | `0017_capture_items` | - |
+| 128 | Launcher security and installed acceptance | Planned | `0017_capture_items` | - |
+| 129 | Localization foundation | Planned | `0017_capture_items` | - |
+| 130 | Complete English/Hebrew translation and RTL | Planned | `0017_capture_items` | - |
+| 131 | Installed-browser and Hebrew retrieval gates | Planned | `0017_capture_items` | - |
+| 132 | Capture post-save usability | Planned | `0017_capture_items` | - |
+| 133 | Capture usability acceptance | Planned | `0017_capture_items` | - |
+| 134 | Detailed Task architecture | Planned | `0017_capture_items` | - |
+| 135 | Task persistence and API | Planned | TBD by CP134 | - |
+| 136 | Task frontend and Capture workflow | Planned | TBD by CP134 | - |
+| 137 | Personal Command Center | Planned | TBD by CP134 | - |
+| 138 | Local V1.8 security and evaluation gate | Planned | TBD by CP134 | - |
+| 139 | Local V1.8 joined acceptance | Planned | TBD by CP134 | - |
+| 140 | Local V1.8 release hardening | Planned | TBD by CP134 | - |
 
 Checkpoint 97 prepared candidate `v1.4.0` / **Second Brain Local V1.4** without
 creating a tag or release during the checkpoint. It is approved and complete

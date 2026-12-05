@@ -1,4 +1,4 @@
-# Local V1.6 known limitations
+# Local V1.7 known limitations
 
 Local V1.1 is published as `v1.1.0` from
 `88dffa90ff04cde4c57dcacbe2764b8a31b0c9ce`. Checkpoint 61 is complete at
@@ -21,7 +21,7 @@ security/evaluation release gate at
 complete at `26c74cced438fd850907d593db5090719f6e861a`. Checkpoint 74 release
 hardening is complete at `53d78f30c7e9ff4020179c57e286ad24980df6af`
 after human approval and successful push CI run `32474664878` with zero
-artifacts. V1.2.1 is the current published patch release from
+artifacts. V1.2.1 is the historical published patch release from
 `04e9db33dc0de7529b1599871c58cace6ed9f9e2`; V1.2.0 remains intact as the
 preceding release from `67e790f2f2c34b346773cddba385fa3f2db04a26`. The
 live-provider and Agent reliability hardening is documented in
@@ -36,17 +36,20 @@ architecture, implementation, omission decisions, security gate, acceptance,
 dependency remediation, and release hardening. Local V1.5 is published as
 `v1.5.0`, titled **Second Brain Local V1.5**, from exact release commit
 `9c140dd83a84072743facefb55c2f56e91691535`; annotated tag object
-`e8f281a0b805b887768e53a447fc9e3b4444e04b` peels to that commit. It is the
-preceding published release. Checkpoints 109-115 completed the approved Local
+`e8f281a0b805b887768e53a447fc9e3b4444e04b` peels to that commit. It is a
+historical published release. Checkpoints 109-115 completed the approved Local
 V1.6 Context Hub architecture, implementation, U01-U18 security gate, joined
 acceptance, and release hardening. Local V1.6 is published as `v1.6.0`, titled
 **Second Brain Local V1.6**, from exact release commit
 `64c8215d142ba66f7788d2a71f3debf291cd9862`; annotated tag object
 `3d2bc5f774729459f89db7187f407db1b273c9dd` peels to that commit. GitHub Release
 `387495253` was published at `2026-09-12T07:46:12Z`, is neither draft nor
-prerelease, and has zero assets. V1.6 is the current published release;
-`v1.5.0` is the preceding recovery release. No post-V1.6 capability has
-started.
+prerelease, and has zero assets. V1.6 was current at that historical gate.
+Checkpoints 116-123 and CP123-R1 then completed Local V1.7 Capture & Triage
+Inbox. Local V1.7 is published as `v1.7.0` from exact release commit
+`64769f6c33be85542ddb5e4a761d246bd19ebf6e`; it is current, and `v1.6.0` is
+its preceding recovery release. CP124 plans V1.8 architecture only; no post-V1.7
+executable capability has started.
 
 - There is no authentication, authorization, role model, or multi-user
   isolation. Run the app only on loopback for one trusted local maintainer.
@@ -99,6 +102,23 @@ started.
   embedding, import, refresh, write, scheduling, Tool, Agent, or Automation
   authority. Read-committed changes between pages remain possible; start a
   fresh walk when a durable snapshot is required.
+- Capture Inbox has one exact Project or explicit-unassigned scope and no global
+  view. Pending Captures are unavailable to retrieval, Context Hub, providers,
+  Agents, Tools and Automations; processed Captures bind immutably to one audited
+  Source in frozen scope. Quick Capture currently closes after save and lacks the
+  planned scoped post-save actions.
+- Proposal generation currently uses the generic five-second frontend timeout
+  although extraction defaults to 60 seconds and supports up to 300. Credential
+  presence proves configuration, not live readiness. Client abandonment or
+  process interruption can leave an identity pending without extraction-specific
+  status/cancellation/recovery; a local timeout must not be treated as provider
+  cancellation or followed by automatic retry.
+- There is no one-click owned Windows launcher, stop script, or explicit shortcut
+  installer. English is the only complete UI language; Hebrew localization,
+  intentional RTL, installed-browser bidi acceptance, and a separate Hebrew
+  retrieval baseline are unavailable.
+- There is no first-class Task domain or Personal Command Center. The V1.8 plan
+  grants no AI task creation, global personal-scope API, or Agent/Automation authority.
 - Notifications are a local content-free inbox only. There is no webhook,
   email, push, OS notification, or other external delivery.
 - Automation, occurrence, Run, and notification history has no automatic

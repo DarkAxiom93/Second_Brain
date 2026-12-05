@@ -1,5 +1,16 @@
 # Architecture
 
+Checkpoint 124 defines the documentation-only Local V1.8 **Personal Action &
+Command Center** architecture in
+[V1_8_PERSONAL_ACTION_COMMAND_CENTER_ROADMAP.md](V1_8_PERSONAL_ACTION_COMMAND_CENTER_ROADMAP.md)
+and its closed
+[V18-01-V18-18 threat model](V1_8_PERSONAL_ACTION_COMMAND_CENTER_THREAT_MODEL.md).
+Phase A covers extraction reliability, Windows launch/stop/shortcut contracts,
+English/Hebrew localization and bidi, installed-browser and Hebrew retrieval
+acceptance, and Capture usability. Phase B plans manual Tasks, a reviewed
+Capture-to-Task boundary, and deterministic read-only Command Center composition.
+Detailed Task architecture is deferred to CP134. CP124 adds no executable change.
+
 Second Brain is a local, Windows-hosted FastAPI application. PostgreSQL 16 with
 pgvector runs in Docker Compose. Application persistence uses synchronous
 SQLAlchemy 2 sessions and Alembic migrations; the current head is
