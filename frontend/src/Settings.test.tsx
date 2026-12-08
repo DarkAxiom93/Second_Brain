@@ -45,11 +45,18 @@ function successfulFetch(status: "passed" | "warning" | "failed" = "passed", mis
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe("settings operations dashboard", () => {
+  it("organizes only implemented capabilities into accessible categories", () => {
+    vi.stubGlobal("fetch", successfulFetch()); render(<Settings />);
+    for (const name of ["Appearance", "AI provider configuration", "Connections", "Data management", "System health", "Advanced diagnostics"]) expect(screen.getAllByText(name).length).toBeGreaterThan(0);
+    expect(screen.getByText(/never accepts, stores, verifies, or sends provider credentials/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Load Projects" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Execute controlled import" })).toBeDisabled();
+  });
   it("renders loading then health, diagnostics, maintenance, and embedding coverage without polling", async () => {
     const fetchMock = successfulFetch(); vi.stubGlobal("fetch", fetchMock); render(<Settings />);
     expect(screen.getByText(/Loading operational status/)).toBeInTheDocument();
     expect(await screen.findByText(/Healthy: available operational checks passed/)).toBeInTheDocument();
-    expect(screen.getByText("Passed â€” Healthy")).toBeInTheDocument();
+    expect(screen.getByText("Passed — Healthy")).toBeInTheDocument();
     expect(screen.getByText("Safe migration status.")).toBeInTheDocument();
     expect(screen.getByText("Active Memories missing embeddings")).toBeInTheDocument();
     expect(screen.getByText("Current embeddings").nextElementSibling).toHaveTextContent("1");

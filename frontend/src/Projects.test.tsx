@@ -77,6 +77,7 @@ describe("project creation", () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse([])).mockResolvedValueOnce(jsonResponse(project, true, 201));
     vi.stubGlobal("fetch", fetchMock);
     renderProjects();
+    await userEvent.click(screen.getByRole("button", { name: "New project" }));
     const name = screen.getByLabelText("Name");
     await userEvent.click(screen.getByRole("button", { name: "Create project" }));
     expect(await screen.findByText("Enter a project name.")).toBeInTheDocument();
@@ -93,6 +94,7 @@ describe("project creation", () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse([])).mockImplementationOnce(() => new Promise<Response>((resolve) => { resolveCreate = resolve; }));
     vi.stubGlobal("fetch", fetchMock);
     renderProjects();
+    await userEvent.click(screen.getByRole("button", { name: "New project" }));
     await userEvent.type(screen.getByLabelText("Name"), "Project");
     await userEvent.dblClick(screen.getByRole("button", { name: "Create project" }));
     expect(screen.getByRole("button", { name: "Creating…" })).toBeDisabled();
@@ -103,6 +105,7 @@ describe("project creation", () => {
   it("keeps the form and user input after safe creation failure", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(jsonResponse([])).mockResolvedValueOnce(jsonResponse({ detail: "private SQL" }, false)));
     renderProjects();
+    await userEvent.click(screen.getByRole("button", { name: "New project" }));
     await userEvent.type(screen.getByLabelText("Name"), "Keep me");
     await userEvent.click(screen.getByRole("button", { name: "Create project" }));
     expect(await screen.findByText("The project could not be created. Try again.")).toBeInTheDocument();
@@ -118,6 +121,7 @@ describe("project creation", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
     const view = renderProjects();
+    await userEvent.click(screen.getByRole("button", { name: "New project" }));
     await userEvent.type(screen.getByLabelText("Name"), "Project");
     await userEvent.click(screen.getByRole("button", { name: "Create project" }));
     expect(createSignal?.aborted).toBe(false);

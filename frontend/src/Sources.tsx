@@ -5,6 +5,7 @@ import {
   createSource, getSource, isSourceId, listSourceDocuments, listSourceMemories, listSources,
   SourceNotFoundError, type LinkedMemoryRead, type SourceDocumentRead, type SourceRead,
 } from "./api/client";
+import { Dialog, PageHeader } from "./Workspace";
 
 const PAGE_SIZE = 20;
 type LoadState = "loading" | "ready" | "error";
@@ -25,6 +26,8 @@ export function Sources() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitError, setSubmitError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const createButton = useRef<HTMLButtonElement>(null);
   const typeRef = useRef<HTMLInputElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const checksumRef = useRef<HTMLInputElement>(null);
@@ -42,6 +45,7 @@ export function Sources() {
   useEffect(() => () => submitController.current?.abort(), []);
 
   const retry = useCallback(() => setAttempt((value) => value + 1), []);
+  const closeCreate = useCallback(() => { if (!submitting) { setCreating(false); setSubmitError(""); requestAnimationFrame(() => createButton.current?.focus()); } }, [submitting]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -85,21 +89,21 @@ export function Sources() {
   );
 
   return <>
-    <header className="page-header"><p className="eyebrow">Provenance</p><h1>Sources</h1><p>Create a source or inspect existing provenance.</p></header>
-    <section className="panel" aria-labelledby="create-source-heading"><h2 id="create-source-heading">Create a source</h2><form onSubmit={submit} noValidate>
+    <PageHeader eyebrow="Provenance" title="Sources" description="Inspect existing provenance and its documents." actions={<button ref={createButton} type="button" onClick={() => setCreating(true)}>New source</button>} />
+    <section className="panel workspace-panel" aria-labelledby="source-list-heading" aria-busy={state === "loading"}><div className="section-heading"><h2 id="source-list-heading">Source library</h2><span className="result-count">Page {offset / PAGE_SIZE + 1}</span></div><div aria-live="polite">
+      {state === "loading" && <p>Loading sources…</p>}
+      {state === "error" && <div className="empty-state"><p>Sources could not be loaded.</p><button type="button" onClick={retry}>Retry</button></div>}
+      {state === "ready" && sources.length === 0 && <p className="empty-state">No sources found.</p>}
+      {state === "ready" && sources.length > 0 && <ul className="project-list compact-content-list">{sources.map((source) => <li key={source.id}><div className="content-row__main"><h3><Link to={`/sources/${source.id}`}>{source.name}</Link></h3></div><div className="content-row__meta"><span>{source.source_type}</span><span>{formatTimestamp(source.updated_at)}</span></div></li>)}</ul>}
+    </div>{state === "ready" && <nav className="pagination" aria-label="Source pages"><button className="secondary" type="button" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}>Previous</button><button className="secondary" type="button" disabled={sources.length < PAGE_SIZE} onClick={() => setOffset(offset + PAGE_SIZE)}>Next</button></nav>}</section>
+    {creating && <Dialog title="New source" labelledBy="create-source-heading" close={closeCreate}><form onSubmit={submit} noValidate>
       {field("sourceType", "Source type", sourceType, setSourceType, typeRef)}
       {field("name", "Name", name, setName, nameRef)}
       {field("reference", "Reference", reference, setReference, undefined, true)}
       {field("checksum", "Checksum", checksum, setChecksum, checksumRef, true)}
       {submitError && <p className="field-error" role="alert">{submitError}</p>}
-      <button type="submit" disabled={submitting}>{submitting ? "Creating…" : "Create source"}</button>
-    </form></section>
-    <section className="panel" aria-labelledby="source-list-heading" aria-busy={state === "loading"}><h2 id="source-list-heading">Source list</h2><div aria-live="polite">
-      {state === "loading" && <p>Loading sources…</p>}
-      {state === "error" && <><p>Sources could not be loaded.</p><button type="button" onClick={retry}>Retry</button></>}
-      {state === "ready" && sources.length === 0 && <p>No sources found.</p>}
-      {state === "ready" && sources.length > 0 && <ul className="project-list">{sources.map((source) => <li key={source.id}><Link to={`/sources/${source.id}`}>{source.name}</Link><p>{source.source_type}</p></li>)}</ul>}
-    </div>{state === "ready" && <nav className="pagination" aria-label="Source pages"><button type="button" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}>Previous</button><span>Page {offset / PAGE_SIZE + 1}</span><button type="button" disabled={sources.length < PAGE_SIZE} onClick={() => setOffset(offset + PAGE_SIZE)}>Next</button></nav>}</section>
+      <div className="button-row"><button type="submit" disabled={submitting}>{submitting ? "Creating…" : "Create source"}</button><button className="secondary" type="button" disabled={submitting} onClick={closeCreate}>Cancel</button></div>
+    </form></Dialog>}
   </>;
 }
 

@@ -150,7 +150,33 @@ export type MemoryProposalDetail = MemoryProposal & {
   source_chunk_hash: string; evidence_text: string; evidence_char_start: number; evidence_char_end: number;
   proposal_hash: string; run_status: "pending" | "completed" | "failed"; source_chunk_available: boolean;
 };
-export type ProposalGeneration = { id: string; proposal_count: number };
+export type ExtractionScope = { kind: "legacy" } | { kind: "unassigned" } | { kind: "project"; projectId: string };
+export type ExtractionConfiguration = {
+  provider: string; model: string; prompt_version: string; locally_configured: boolean;
+  provider_verified: false; timeout_seconds: number; timeout_min_exclusive: 0; timeout_max_inclusive: 300;
+};
+export type ProposalGeneration = {
+  operation_id: string; id: string; document_id: string; project_id: string | null;
+  provider: string; model: string; prompt_version: string; input_hash: string; attempt: number;
+  run_status: "completed"; error_code: string | null; started_at: string; completed_at: string;
+  created_at: string; updated_at: string; proposal_count: number;
+  generation_status: "created" | "retried" | "unchanged";
+};
+export type ExtractionReconciliation = {
+  operation_id: string; run_id: string; document_id: string; project_id: string | null;
+  provider: string; model: string; prompt_version: string; input_hash: string; attempt: number;
+  run_status: "pending" | "completed" | "failed"; error_code: string | null;
+  started_at: string; completed_at: string | null;
+};
+export type ExtractionSafeErrorCode =
+  | "provider_not_configured" | "provider_not_verified" | "provider_timeout"
+  | "provider_unavailable" | "provider_failed" | "invalid_provider_response"
+  | "database_unavailable" | "extraction_already_in_progress" | "ambiguous_outcome";
+export class ExtractionRequestError extends Error {
+  constructor(public readonly kind: "local_timeout" | "cancelled_by_user" | "server" | "ambiguous_outcome", public readonly code?: ExtractionSafeErrorCode) {
+    super("Extraction request did not complete authoritatively."); this.name = "ExtractionRequestError";
+  }
+}
 export type MemoryStatus = "active" | "superseded" | "invalid" | "archived" | "expired";
 export type MemoryRead = {
   id: string; project_id: string | null; content: string; source: string | null;
@@ -264,7 +290,7 @@ export class CaptureRevisionConflictError extends Error {
   }
 }
 
-function apiBase(): string {
+export function apiBase(): string {
   const configured = import.meta.env.VITE_API_BASE;
   return typeof configured === "string" && configured.trim()
     ? configured.replace(/\/+$/, "")
@@ -902,9 +928,80 @@ export function reviewMemoryProposal(id: string, decision: "approve" | "reject",
 export function promoteMemoryProposal(id: string, signal?: AbortSignal) {
   return request(`/memory-proposals/${id}/promote`, (v): v is { proposal_id: string; promotion_status: "created" | "unchanged"; memory: unknown } => typeof v === "object" && v !== null && isSourceId((v as Record<string, unknown>).proposal_id as string) && ["created", "unchanged"].includes((v as Record<string, unknown>).promotion_status as string) && typeof (v as Record<string, unknown>).memory === "object", signal, { method: "POST" }, "proposal");
 }
-export function generateMemoryProposals(sourceId: string, projectId: string | null, signal?: AbortSignal) {
+const extractionConfigurationKeys = ["locally_configured", "model", "prompt_version", "provider", "provider_verified", "timeout_max_inclusive", "timeout_min_exclusive", "timeout_seconds"];
+function isExtractionConfiguration(value: unknown): value is ExtractionConfiguration {
+  if (!objectRecord(value) || !exactKeys(value, extractionConfigurationKeys)) return false;
+  return typeof value.provider === "string" && value.provider.length > 0 && typeof value.model === "string" && value.model.length > 0 &&
+    typeof value.prompt_version === "string" && value.prompt_version.length > 0 && typeof value.locally_configured === "boolean" &&
+    value.provider_verified === false && typeof value.timeout_seconds === "number" && Number.isFinite(value.timeout_seconds) &&
+    value.timeout_seconds > 0 && value.timeout_seconds <= 300 && value.timeout_min_exclusive === 0 && value.timeout_max_inclusive === 300;
+}
+const generationKeys = ["attempt", "completed_at", "created_at", "document_id", "error_code", "generation_status", "id", "input_hash", "model", "operation_id", "project_id", "prompt_version", "proposal_count", "provider", "run_status", "started_at", "updated_at"];
+function isProposalGeneration(value: unknown): value is ProposalGeneration {
+  if (!objectRecord(value) || !exactKeys(value, generationKeys)) return false;
+  return [value.operation_id, value.id, value.document_id].every(v => typeof v === "string" && isSourceId(v)) && nullableUuid(value.project_id) &&
+    [value.provider, value.model, value.prompt_version].every(v => typeof v === "string" && v.length > 0) && typeof value.input_hash === "string" && /^[0-9a-f]{64}$/.test(value.input_hash) &&
+    Number.isInteger(value.attempt) && (value.attempt as number) >= 1 && value.run_status === "completed" && isNullableString(value.error_code) &&
+    [value.started_at, value.completed_at, value.created_at, value.updated_at].every(isTimestamp) && Number.isInteger(value.proposal_count) && (value.proposal_count as number) >= 0 &&
+    ["created", "retried", "unchanged"].includes(value.generation_status as string);
+}
+const reconciliationKeys = ["attempt", "completed_at", "document_id", "error_code", "input_hash", "model", "operation_id", "project_id", "prompt_version", "provider", "run_id", "run_status", "started_at"];
+function isExtractionReconciliation(value: unknown): value is ExtractionReconciliation {
+  if (!objectRecord(value) || !exactKeys(value, reconciliationKeys)) return false;
+  return [value.operation_id, value.run_id, value.document_id].every(v => typeof v === "string" && isSourceId(v)) && nullableUuid(value.project_id) &&
+    [value.provider, value.model, value.prompt_version].every(v => typeof v === "string" && v.length > 0) && typeof value.input_hash === "string" && /^[0-9a-f]{64}$/.test(value.input_hash) &&
+    Number.isInteger(value.attempt) && (value.attempt as number) >= 1 && ["pending", "completed", "failed"].includes(value.run_status as string) &&
+    isNullableString(value.error_code) && isTimestamp(value.started_at) && (value.completed_at === null || isTimestamp(value.completed_at));
+}
+const extractionCodeMap: Record<string, ExtractionSafeErrorCode> = {
+  provider_not_configured: "provider_not_configured", provider_not_verified: "provider_not_verified", provider_timeout: "provider_timeout",
+  provider_unavailable: "provider_unavailable", provider_request_failed: "provider_failed", missing_structured_output: "invalid_provider_response",
+  schema_validation_rejected: "invalid_provider_response", canonical_validation_rejected: "invalid_provider_response",
+  extraction_already_in_progress: "extraction_already_in_progress", database_unavailable: "database_unavailable", ambiguous_outcome: "ambiguous_outcome",
+};
+function extractionScopeBody(scope: ExtractionScope): Record<string, unknown> { return scope.kind === "legacy" ? {} : { project_id: scope.kind === "project" ? scope.projectId : null }; }
+async function extractionResponse<T>(response: Response, validate: (value: unknown) => value is T): Promise<T> {
+  if (!response.ok) {
+    const rawCode = response.headers.get("X-Second-Brain-Error-Code") ?? "";
+    const code = extractionCodeMap[rawCode];
+    throw new ExtractionRequestError(code === "ambiguous_outcome" || code === "extraction_already_in_progress" ? "ambiguous_outcome" : "server", code ?? "provider_failed");
+  }
+  const value: unknown = await response.json().catch(() => undefined);
+  if (!validate(value)) throw new ExtractionRequestError("ambiguous_outcome");
+  return value;
+}
+export function getExtractionConfiguration(signal?: AbortSignal): Promise<ExtractionConfiguration> {
+  return request("/sources/extraction-configuration", isExtractionConfiguration, signal);
+}
+/** The validated backend timeout plus five seconds reserved for local transport and response parsing. */
+export function extractionWaitMs(timeoutSeconds: number): number { return timeoutSeconds * 1_000 + 5_000; }
+export function generateMemoryProposals(sourceId: string, scope: ExtractionScope, operationId: string, timeoutMs: number, signal?: AbortSignal): Promise<ProposalGeneration> {
   const keys = ["completed_at", "created_at", "document_id", "error_code", "generation_status", "id", "input_hash", "model", "project_id", "prompt_version", "proposal_count", "provider", "run_status", "started_at", "updated_at"];
-  return request(`/sources/${sourceId}/memory-proposals`, (v): v is ProposalGeneration => { if (typeof v !== "object" || v === null || Array.isArray(v)) return false; const r = v as Record<string, unknown>; return JSON.stringify(Object.keys(r).sort()) === JSON.stringify(keys.sort()) && isSourceId(r.id as string) && isSourceId(r.document_id as string) && (r.project_id === null || isSourceId(r.project_id as string)) && [r.started_at, r.completed_at, r.created_at, r.updated_at].every(isTimestamp) && [r.provider, r.model, r.prompt_version].every(x => typeof x === "string") && typeof r.input_hash === "string" && /^[0-9a-f]{64}$/.test(r.input_hash) && r.run_status === "completed" && isNullableString(r.error_code) && Number.isInteger(r.proposal_count) && ["created", "retried", "unchanged"].includes(r.generation_status as string); }, signal, { method: "POST", body: { project_id: projectId, chunk_start: 0, chunk_limit: 10, max_proposals_per_chunk: 3 } });
+  void keys;
+  return generateMemoryProposalsRequest(sourceId, scope, operationId, timeoutMs, signal);
+}
+async function generateMemoryProposalsRequest(sourceId: string, scope: ExtractionScope, operationId: string, timeoutMs: number, signal?: AbortSignal): Promise<ProposalGeneration> {
+  const controller = new AbortController(); let timedOut = false;
+  const timer = window.setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs);
+  const cancel = () => controller.abort(); signal?.addEventListener("abort", cancel, { once: true });
+  try {
+    const response = await fetch(`${apiBase()}/sources/${sourceId}/memory-proposals`, { method: "POST", headers: { Accept: "application/json", "Content-Type": "application/json" }, credentials: "same-origin", signal: controller.signal, body: JSON.stringify({ operation_id: operationId, ...extractionScopeBody(scope), chunk_start: 0, chunk_limit: 10, max_proposals_per_chunk: 3 }) });
+    return await extractionResponse(response, isProposalGeneration);
+  } catch (error) {
+    if (error instanceof ExtractionRequestError) throw error;
+    if (signal?.aborted) throw new ExtractionRequestError("cancelled_by_user");
+    if (timedOut) throw new ExtractionRequestError("local_timeout");
+    throw new ExtractionRequestError("ambiguous_outcome");
+  } finally { window.clearTimeout(timer); signal?.removeEventListener("abort", cancel); }
+}
+export async function reconcileMemoryProposalOperation(sourceId: string, operationId: string, scope: ExtractionScope, expected: Partial<Pick<ExtractionReconciliation, "run_id" | "document_id" | "provider" | "model" | "prompt_version" | "input_hash">>, signal?: AbortSignal): Promise<ExtractionReconciliation> {
+  const controller = new AbortController(); const cancel = () => controller.abort(); signal?.addEventListener("abort", cancel, { once: true });
+  const timer = window.setTimeout(() => controller.abort(), 10_000);
+  try {
+    const response = await fetch(`${apiBase()}/sources/${sourceId}/memory-proposal-operations/${operationId}/reconcile`, { method: "POST", headers: { Accept: "application/json", "Content-Type": "application/json" }, credentials: "same-origin", signal: controller.signal, body: JSON.stringify({ ...extractionScopeBody(scope), ...expected }) });
+    return await extractionResponse(response, isExtractionReconciliation);
+  } catch (error) { if (error instanceof ExtractionRequestError) throw error; throw new ExtractionRequestError(signal?.aborted ? "cancelled_by_user" : "ambiguous_outcome"); }
+  finally { window.clearTimeout(timer); signal?.removeEventListener("abort", cancel); }
 }
 
 export function getHealth(signal?: AbortSignal): Promise<HealthResponse> {

@@ -9,6 +9,7 @@ const sourceId = "11111111-1111-4111-8111-111111111111";
 const documentId = "22222222-2222-4222-8222-222222222222";
 const documentRecord = { id: documentId, source_id: sourceId, media_type: "text/plain", original_filename: "notes.txt", byte_size: 12, ingestion_status: "extracted", error_code: null, extracted_at: "2026-01-01T00:00:00Z", created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z", chunk_count: 1 };
 const chunk = { id: "33333333-3333-4333-8333-333333333333", document_id: documentId, chunk_index: 0, content: "private extracted evidence", char_start: 0, char_end: 26, content_hash: "a".repeat(64), locator: null, created_at: "2026-01-01T00:00:00Z" };
+const extractionConfig = { provider: "openai", model: "test-model", prompt_version: "v1", locally_configured: false, provider_verified: false, timeout_seconds: 60, timeout_min_exclusive: 0, timeout_max_inclusive: 300 };
 function response(body: unknown, status = 200): Response { return { ok: status >= 200 && status < 300, status, json: vi.fn().mockResolvedValue(body) } as unknown as Response; }
 function ingestion() { return render(<MemoryRouter initialEntries={[`/sources/${sourceId}/ingest`]}><Routes><Route path="/sources/:sourceId/ingest" element={<DocumentIngestion />} /><Route path="/source-documents/:documentId" element={<p>Document destination</p>} /></Routes></MemoryRouter>); }
 function detail(id = documentId) { return render(<MemoryRouter initialEntries={[`/source-documents/${id}`]}><Routes><Route path="/source-documents/:documentId" element={<SourceDocumentDetail />} /></Routes></MemoryRouter>); }
@@ -45,12 +46,12 @@ describe("document ingestion", () => {
 
 describe("document detail", () => {
   it("renders metadata and chunk text with one page request and pagination", async () => {
-    const fetchMock = vi.fn().mockResolvedValueOnce(response(documentRecord)).mockResolvedValueOnce(response([chunk])); vi.stubGlobal("fetch", fetchMock); detail(); expect(screen.getByText("Loading document…")).toBeInTheDocument(); expect(await screen.findByText("private extracted evidence")).toBeInTheDocument(); expect(fetchMock).toHaveBeenCalledTimes(2); expect(screen.getByRole("button", { name: "Next" })).toBeDisabled(); expect(screen.getByRole("link", { name: "Back to source" })).toHaveAttribute("href", `/sources/${sourceId}`);
+    const fetchMock = vi.fn().mockResolvedValueOnce(response(documentRecord)).mockResolvedValueOnce(response([chunk])).mockResolvedValueOnce(response(extractionConfig)); vi.stubGlobal("fetch", fetchMock); detail(); expect(screen.getByText("Loading document…")).toBeInTheDocument(); expect(await screen.findByText("private extracted evidence")).toBeInTheDocument(); await screen.findByText(/Configure an extraction provider/); expect(fetchMock).toHaveBeenCalledTimes(3); expect(screen.getByRole("button", { name: "Next" })).toBeDisabled(); expect(screen.getByRole("link", { name: "Back to source" })).toHaveAttribute("href", `/sources/${sourceId}`);
   });
   it("handles malformed, missing, malformed payload, Retry, and cancellation safely", async () => {
     const none = vi.fn(); vi.stubGlobal("fetch", none); detail("bad"); expect(screen.getByRole("heading", { name: "Invalid document address" })).toBeInTheDocument(); expect(none).not.toHaveBeenCalled(); cleanup();
     const missing = vi.fn().mockResolvedValueOnce(response({}, 404)).mockResolvedValueOnce(response([], 404)); vi.stubGlobal("fetch", missing); detail(); expect(await screen.findByRole("heading", { name: "Document not found" })).toBeInTheDocument(); cleanup();
-    const failed = vi.fn().mockResolvedValueOnce(response({ ...documentRecord, secret: "hidden" })).mockResolvedValueOnce(response([])).mockResolvedValueOnce(response(documentRecord)).mockResolvedValueOnce(response([chunk])); vi.stubGlobal("fetch", failed); detail(); await userEvent.click(await screen.findByRole("button", { name: "Retry" })); expect(await screen.findByText("private extracted evidence")).toBeInTheDocument(); expect(document.body).not.toHaveTextContent("hidden");
-    await waitFor(() => expect(failed).toHaveBeenCalledTimes(4));
+    const failed = vi.fn().mockResolvedValueOnce(response({ ...documentRecord, secret: "hidden" })).mockResolvedValueOnce(response([])).mockResolvedValueOnce(response(documentRecord)).mockResolvedValueOnce(response([chunk])).mockResolvedValueOnce(response(extractionConfig)); vi.stubGlobal("fetch", failed); detail(); await userEvent.click(await screen.findByRole("button", { name: "Retry" })); expect(await screen.findByText("private extracted evidence")).toBeInTheDocument(); expect(document.body).not.toHaveTextContent("hidden");
+    await waitFor(() => expect(failed).toHaveBeenCalledTimes(5));
   });
 });

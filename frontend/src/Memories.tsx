@@ -1,17 +1,84 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
-import { ApiConflictError, expireMemory, getContradictions, getMemory, getSimilarities, isProjectId, listMemories, listMemorySources, MemoryNotFoundError, refineMemory, supersedeMemory, type ContradictionRead, type LinkedSource, type MemoryRead, type MemoryStatus, type SimilarityRead } from "./api/client";
+import { ApiConflictError, expireMemory, getContradictions, getMemory, getSimilarities, isProjectId, listMemories, listMemorySources, listProjects, MemoryNotFoundError, refineMemory, supersedeMemory, type ContradictionRead, type LinkedSource, type MemoryRead, type MemoryStatus, type ProjectRead, type SimilarityRead } from "./api/client";
+import { Advanced, PageHeader } from "./Workspace";
 
 const PAGE = 20;
 const timestamp = (value: string | null) => value ? new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(value)) : "Not supplied";
 const score = (value: number | null) => value === null ? "Not available" : value.toFixed(3);
 
 export function Memories() {
-  const [items, setItems] = useState<MemoryRead[]>([]); const [state, setState] = useState<"loading" | "ready" | "error">("loading"); const [attempt, setAttempt] = useState(0); const [offset, setOffset] = useState(0);
-  const [project, setProject] = useState(""); const [status, setStatus] = useState<MemoryStatus | "">(""); const [confidence, setConfidence] = useState(""); const [importance, setImportance] = useState(""); const [applied, setApplied] = useState(new URLSearchParams()); const [validation, setValidation] = useState(""); const filterError = useRef<HTMLParagraphElement>(null);
-  useEffect(() => { const c = new AbortController(); const q = new URLSearchParams(applied); q.set("limit", String(PAGE)); q.set("offset", String(offset)); setState("loading"); listMemories(q, c.signal).then(v => { setItems(v); setState("ready"); }).catch(() => { if (!c.signal.aborted) setState("error"); }); return () => c.abort(); }, [applied, offset, attempt]);
-  function apply(event: FormEvent) { event.preventDefault(); const confidenceValue = confidence === "" ? null : Number(confidence); const importanceValue = importance === "" ? null : Number(importance); if (project && !isProjectId(project)) setValidation("Enter a valid Project UUID."); else if (confidenceValue !== null && (!Number.isFinite(confidenceValue) || confidenceValue < 0 || confidenceValue > 1)) setValidation("Confidence must be between 0 and 1."); else if (importanceValue !== null && (!Number.isFinite(importanceValue) || importanceValue < 0 || importanceValue > 1)) setValidation("Importance must be between 0 and 1."); else { const q = new URLSearchParams(); if (project) q.set("project_id", project); if (status) q.set("status", status); if (confidenceValue !== null) q.set("confidence_min", String(confidenceValue)); if (importanceValue !== null) q.set("importance_min", String(importanceValue)); setValidation(""); setOffset(0); setApplied(q); return; } setTimeout(() => filterError.current?.focus(), 0); }
-  return <><header className="page-header"><p className="eyebrow">Knowledge library</p><h1>Memories</h1><p>Browse persisted knowledge and inspect its quality and provenance.</p></header><section className="panel" aria-labelledby="memory-filters"><h2 id="memory-filters">Filters</h2><form onSubmit={apply} noValidate><label htmlFor="memory-project">Project UUID <span>(optional)</span></label><input id="memory-project" value={project} onChange={e => setProject(e.target.value.trim())}/><label htmlFor="memory-status">Status</label><select id="memory-status" value={status} onChange={e => setStatus(e.target.value as MemoryStatus | "")}><option value="">All statuses</option><option value="active">Active</option><option value="expired">Expired</option><option value="superseded">Superseded</option><option value="archived">Archived</option><option value="invalid">Invalid</option></select><label htmlFor="memory-confidence">Minimum confidence <span>(0–1)</span></label><input id="memory-confidence" type="number" min="0" max="1" step="0.01" value={confidence} onChange={e => setConfidence(e.target.value)}/><label htmlFor="memory-importance">Minimum importance <span>(0–1)</span></label><input id="memory-importance" type="number" min="0" max="1" step="0.01" value={importance} onChange={e => setImportance(e.target.value)}/>{validation && <p ref={filterError} tabIndex={-1} role="alert" className="field-error">{validation}</p>}<button type="submit">Apply filters</button></form></section><section className="panel" aria-labelledby="memory-list" aria-live="polite" aria-busy={state === "loading"}><h2 id="memory-list">Memory list</h2>{state === "loading" && <p>Loading Memories…</p>}{state === "error" && <><p>Memories could not be loaded safely.</p><button type="button" onClick={() => setAttempt(v => v + 1)}>Retry</button></>}{state === "ready" && items.length === 0 && <p>No Memories match these filters.</p>}{state === "ready" && items.length > 0 && <ol className="memory-list">{items.map(m => <li key={m.id}><h3><Link to={`/memories/${m.id}`}>{m.title ?? "Untitled Memory"}</Link></h3>{m.summary && <p>{m.summary}</p>}<p className="chunk-meta">Status: {m.status} · Type: {m.memory_type} · Confidence: {m.confidence} · Importance: {m.importance}</p><p className="chunk-meta">Created: {timestamp(m.created_at)}{m.project_id ? <> · <Link to={`/projects/${m.project_id}`}>Project</Link></> : " · Unassigned"}</p></li>)}</ol>}<nav className="pagination" aria-label="Memory pages"><button type="button" disabled={offset === 0 || state === "loading"} onClick={() => setOffset(Math.max(0, offset - PAGE))}>Previous</button><span>Page {offset / PAGE + 1}</span><button type="button" disabled={state === "loading" || items.length < PAGE} onClick={() => setOffset(offset + PAGE)}>Next</button></nav></section></>;
+  const [items, setItems] = useState<MemoryRead[]>([]);
+  const [projects, setProjects] = useState<ProjectRead[]>([]);
+  const [projectsState, setProjectsState] = useState<"loading" | "ready" | "error">("loading");
+  const [state, setState] = useState<"loading" | "ready" | "error">("loading");
+  const [attempt, setAttempt] = useState(0), [offset, setOffset] = useState(0);
+  const [project, setProject] = useState(""), [status, setStatus] = useState<MemoryStatus | "">("");
+  const [confidence, setConfidence] = useState(""), [importance, setImportance] = useState("");
+  const [applied, setApplied] = useState(new URLSearchParams()), [validation, setValidation] = useState("");
+  const filterError = useRef<HTMLParagraphElement>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    listProjects(100, 0, controller.signal)
+      .then(value => { setProjects(value); setProjectsState("ready"); })
+      .catch(() => { if (!controller.signal.aborted) setProjectsState("error"); });
+    return () => controller.abort();
+  }, []);
+  useEffect(() => {
+    const controller = new AbortController(), query = new URLSearchParams(applied);
+    query.set("limit", String(PAGE)); query.set("offset", String(offset)); setState("loading");
+    listMemories(query, controller.signal).then(value => { setItems(value); setState("ready"); }).catch(() => { if (!controller.signal.aborted) setState("error"); });
+    return () => controller.abort();
+  }, [applied, offset, attempt]);
+
+  function apply(event: FormEvent) {
+    event.preventDefault();
+    const confidenceValue = confidence === "" ? null : Number(confidence), importanceValue = importance === "" ? null : Number(importance);
+    if (project && !isProjectId(project)) setValidation("Select a valid Project.");
+    else if (confidenceValue !== null && (!Number.isFinite(confidenceValue) || confidenceValue < 0 || confidenceValue > 1)) setValidation("Confidence must be between 0 and 1.");
+    else if (importanceValue !== null && (!Number.isFinite(importanceValue) || importanceValue < 0 || importanceValue > 1)) setValidation("Importance must be between 0 and 1.");
+    else {
+      const query = new URLSearchParams();
+      if (project) query.set("project_id", project);
+      if (status) query.set("status", status);
+      if (confidenceValue !== null) query.set("confidence_min", String(confidenceValue));
+      if (importanceValue !== null) query.set("importance_min", String(importanceValue));
+      setValidation(""); setOffset(0); setApplied(query); return;
+    }
+    setTimeout(() => filterError.current?.focus(), 0);
+  }
+
+  return <><PageHeader eyebrow="Knowledge library" title="Memories" description="Browse persisted knowledge and inspect its quality and provenance." />
+    <section className="panel workspace-panel" aria-labelledby="memory-list" aria-live="polite" aria-busy={state === "loading"}>
+      <form className="filter-toolbar" onSubmit={apply} noValidate aria-labelledby="memory-filters">
+        <h2 id="memory-filters" className="sr-only">Memory filters</h2>
+        <label htmlFor="memory-project">Project</label>
+        <input id="memory-project" list="memory-project-options" value={project} placeholder="All projects or exact Project UUID" onChange={event => setProject(event.target.value.trim())} />
+        <datalist id="memory-project-options">{projects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</datalist>
+        <label htmlFor="memory-status">Status</label>
+        <select id="memory-status" value={status} onChange={event => setStatus(event.target.value as MemoryStatus | "")}>
+          <option value="">All statuses</option><option value="active">Active</option><option value="expired">Expired</option><option value="superseded">Superseded</option><option value="archived">Archived</option><option value="invalid">Invalid</option>
+        </select>
+        <button type="submit">Apply filters</button>
+        <Advanced label="Advanced filters"><div className="filter-grid">
+          <label htmlFor="memory-confidence">Minimum confidence <span>(0–1)</span></label><input id="memory-confidence" type="number" min="0" max="1" step="0.01" value={confidence} onChange={event => setConfidence(event.target.value)} />
+          <label htmlFor="memory-importance">Minimum importance <span>(0–1)</span></label><input id="memory-importance" type="number" min="0" max="1" step="0.01" value={importance} onChange={event => setImportance(event.target.value)} />
+        </div></Advanced>
+        {projectsState === "error" && <p className="toolbar-warning" role="alert">Project suggestions could not be loaded. An exact Project UUID can still be entered.</p>}
+        {validation && <p ref={filterError} tabIndex={-1} role="alert" className="field-error">{validation}</p>}
+      </form>
+      <div className="section-heading"><h2 id="memory-list">Memory list</h2><span className="result-count">Page {offset / PAGE + 1}</span></div>
+      {state === "loading" && <p>Loading Memories…</p>}
+      {state === "error" && <div className="empty-state"><p>Memories could not be loaded safely.</p><button type="button" onClick={() => setAttempt(value => value + 1)}>Retry</button></div>}
+      {state === "ready" && items.length === 0 && <p className="empty-state">No Memories match these filters.</p>}
+      {state === "ready" && items.length > 0 && <ol className="memory-list compact-content-list">{items.map(memory => <li key={memory.id}>
+        <div className="content-row__main"><h3><Link to={`/memories/${memory.id}`}>{memory.title ?? "Untitled Memory"}</Link></h3>{memory.summary && <p dir="auto">{memory.summary}</p>}</div>
+        <div className="content-row__meta"><span className="status-label status-label--neutral">{memory.status}</span><span>{memory.memory_type}</span><span>Confidence {memory.confidence}</span><span>Importance {memory.importance}</span><span>{memory.project_id ? <Link to={`/projects/${memory.project_id}`}>Project</Link> : "Unassigned"}</span></div>
+      </li>)}</ol>}
+      <nav className="pagination" aria-label="Memory pages"><button className="secondary" type="button" disabled={offset === 0 || state === "loading"} onClick={() => setOffset(Math.max(0, offset - PAGE))}>Previous</button><button className="secondary" type="button" disabled={state === "loading" || items.length < PAGE} onClick={() => setOffset(offset + PAGE)}>Next</button></nav>
+    </section>
+  </>;
 }
 
 function Advisory({ title, result, state, kind }: { title: string; result: SimilarityRead | ContradictionRead | null; state: "loading" | "ready" | "error"; kind: "similarity" | "contradiction" }) { const candidates = result?.candidates ?? []; return <section className="advisory" aria-labelledby={`${kind}-heading`} aria-busy={state === "loading"}><h2 id={`${kind}-heading`}>{title}</h2><p><strong>Read-only advisory:</strong> review these signals; no Memory is changed automatically.</p>{state === "loading" && <p>Loading {kind} advisories…</p>}{state === "error" && <p>{title} could not be loaded safely.</p>}{state === "ready" && candidates.length === 0 && <p>No advisory candidates found.</p>}{state === "ready" && candidates.length > 0 && <ul className="advisory-list">{candidates.map(c => <li key={c.memory_id}><Link to={`/memories/${c.memory_id}`}>Related Memory</Link><p>{c.reason}</p><p className="chunk-meta">Classification: {c.classification} · Lexical: {score(c.lexical_similarity)} · Semantic: {score(c.semantic_similarity)}</p>{"evidence_type" in c && <p className="chunk-meta">Evidence: {c.evidence_type} · {c.target_state} → {c.candidate_state}</p>}</li>)}</ul>}</section>; }

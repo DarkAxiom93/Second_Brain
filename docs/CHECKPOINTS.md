@@ -137,8 +137,9 @@ history. A dash means Alembic had not yet been introduced.
 | 122 | Joined Capture acceptance and cleanup safety | Approved and complete after CI remediation | `0017_capture_items` | `b25f8fa` |
 | 123 | Local V1.7 release hardening | Approved and complete; subsequently published | `0017_capture_items` | `64769f6` |
 | 124 | Local V1.8 architecture and threat model | Approved and complete after human review | `0017_capture_items` | `4b8c617` |
-| 125 | Extraction backend reliability and reconciliation | Implementation complete; destructive verification and review pending | `0018_extraction_reconciliation` | This commit |
-| 126 | Extraction frontend reliability and acceptance | Planned | `0017_capture_items` | - |
+| 125 | Extraction backend reliability and reconciliation | Complete; exact push CI #101 succeeded | `0018_extraction_reconciliation` | `d43fcbf` |
+| 126-A | Modern UI/UX redesign and product-owner visual review | Complete; approved visual implementation preserved | `0018_extraction_reconciliation` | Working tree |
+| 126-B | Extraction frontend reliability and joined acceptance | Complete; joined fake-provider acceptance and final Full verification passed | `0018_extraction_reconciliation` | Working tree |
 | 127 | Windows launcher implementation | Planned | `0017_capture_items` | - |
 | 128 | Launcher security and installed acceptance | Planned | `0017_capture_items` | - |
 | 129 | Localization foundation | Planned | `0017_capture_items` | - |

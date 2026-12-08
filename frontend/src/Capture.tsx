@@ -4,6 +4,8 @@ import {
   convertCapture, createCapture, detailCapture, editCapture, listProjects, queryCaptures,
   reassignCapture, resolveCaptureSource, transitionCapture, type ProjectRead, type SourceRead,
 } from "./api/client";
+import { PageHeader } from "./Workspace";
+import { ExtractionPanel } from "./ExtractionPanel";
 
 export const CAPTURE_CREATED_EVENT = "second-brain:capture-created";
 const UNASSIGNED = "unassigned";
@@ -20,12 +22,13 @@ export function QuickCapture({ onClose, onSuccess }: { onClose: () => void; onSu
   const [content, setContent] = useState("");
   const [scopeValue, setScopeValue] = useState(UNASSIGNED);
   const [status, setStatus] = useState("");
+  const [projectStatus, setProjectStatus] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const logical = useRef<{ signature: string; key: string } | null>(null);
   const dialog = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLTextAreaElement>(null);
 
-  useEffect(() => { const controller = new AbortController(); listProjects(100, 0, controller.signal).then(setProjects).catch(() => setStatus("Projects could not be loaded; Unassigned remains available.")); return () => controller.abort(); }, []);
+  useEffect(() => { const controller = new AbortController(); listProjects(100, 0, controller.signal).then(value => { setProjects(value); setProjectStatus(""); }).catch(() => { if (!controller.signal.aborted) setProjectStatus("Projects could not be loaded; Unassigned remains available."); }); return () => controller.abort(); }, []);
   useEffect(() => { contentRef.current?.focus(); }, []);
   const close = useCallback(() => { if (!submitting) onClose(); }, [onClose, submitting]);
   function keys(event: ReactKeyboardEvent) {
@@ -55,8 +58,9 @@ export function QuickCapture({ onClose, onSuccess }: { onClose: () => void; onSu
     <h2 id="capture-title">Quick Capture</h2><p>Save a plain-text note to triage later.</p>
     <form onSubmit={submit}><label htmlFor="quick-content">Capture text</label><textarea ref={contentRef} id="quick-content" value={content} maxLength={8000} onChange={e => setContent(e.target.value)} disabled={submitting} />
       <label htmlFor="quick-scope">Exact scope</label><select id="quick-scope" value={scopeValue} onChange={e => setScopeValue(e.target.value)} disabled={submitting}><option value={UNASSIGNED}>Unassigned</option>{projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
+      {projectStatus && <p className="capture-status" role="alert">{projectStatus}</p>}
       <p className="capture-status" role={status.includes("could not") ? "alert" : "status"} aria-live="polite">{status}</p>
-      <div className="button-row"><button type="submit" disabled={submitting}>{submitting ? "Saving…" : "Save capture"}</button><button type="button" onClick={close} disabled={submitting}>Cancel</button></div>
+      <div className="button-row"><button type="submit" disabled={submitting}>{submitting ? "Saving…" : "Save capture"}</button><button className="secondary" type="button" onClick={close} disabled={submitting}>Cancel</button></div>
     </form>
   </div></div>;
 }
@@ -87,18 +91,33 @@ export function CaptureInbox() {
   async function convert() { if (!selected) return; try { const result = await convertCapture(selected.id, scopeFrom(scopeValue), selected.revision); reconcile(result.capture); setSource(result.source); setMessage("Capture converted to an audited Source."); } catch (error) { if (error instanceof CaptureRevisionConflictError) { reconcile(error.item); setMessage("This item changed; refreshed. Review it before retrying."); } else setMessage("The action could not be completed."); } }
   async function reopen() { if (!selected) return; try { setSource(await resolveCaptureSource(selected.id, scopeFrom(scopeValue))); setMessage("Scoped Source reopened."); } catch { setMessage("The Source could not be reopened in this scope."); } }
   function submitSearch(event: FormEvent) { event.preventDefault(); invalidate(); setAppliedSearch(search.trim()); setRequestAttempt(value => value + 1); }
-  return <><header className="page-header"><p className="eyebrow">Triage</p><h1>Capture Inbox</h1><p>Browse and act on one exact scope at a time.</p></header>
-    <section className="panel"><form onSubmit={submitSearch}><label htmlFor="inbox-scope">Exact scope</label><select id="inbox-scope" value={scopeValue} onChange={e => { invalidate(); setScopeValue(e.target.value); }}><option value={UNASSIGNED}>Unassigned</option>{projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
-      <label htmlFor="inbox-state">State</label><select id="inbox-state" value={state} onChange={e => { invalidate(); setState(e.target.value as CaptureState); }}><option value="pending">Pending</option><option value="discarded">Discarded</option><option value="processed">Processed</option></select>
-      <label htmlFor="inbox-search">Lexical search</label><input id="inbox-search" value={search} maxLength={200} onChange={e => setSearch(e.target.value)} /><div className="button-row"><button type="submit">Search</button><button type="button" onClick={() => { invalidate(); setSearch(""); setAppliedSearch(""); setRequestAttempt(value => value + 1); }}>Clear search</button></div></form>
-    </section><p className="capture-status" role={message.includes("could not") ? "alert" : "status"} aria-live="polite">{message}</p>
-    <section className="panel" aria-labelledby="capture-list-heading" aria-busy={loading}><h2 id="capture-list-heading">{state[0].toUpperCase() + state.slice(1)} captures</h2><ul className="capture-list">{items.map(item => <li key={item.id}><button type="button" onClick={() => void select(item)}><span className="hostile-text" dir="auto">{item.content}</span><small>Revision {item.revision}</small></button></li>)}</ul><div className="button-row">{stack.length > 0 && <button type="button" onClick={() => void load(stack.at(-2), "previous")}>Previous page</button>}{next && <button type="button" onClick={() => void load(next, "next")}>Next page</button>}</div></section>
-    {selected && <section className="panel capture-detail" aria-labelledby="capture-detail-heading"><h2 id="capture-detail-heading">Capture detail</h2><p className="hostile-text" dir="auto">{selected.content}</p><dl><div><dt>State</dt><dd>{selected.state}</dd></div><div><dt>Revision</dt><dd>{selected.revision}</dd></div></dl>
-      {selected.state === "pending" && <><label htmlFor="capture-edit">Edit plain text</label><textarea id="capture-edit" value={edit} maxLength={8000} onChange={e => setEdit(e.target.value)} /><button type="button" onClick={() => void mutate(() => editCapture(selected.id, scopeFrom(scopeValue), selected.revision, edit))}>Save edit</button>
-        <label htmlFor="capture-target">Reassign to</label><select id="capture-target" value={target} onChange={e => setTarget(e.target.value)}><option value={UNASSIGNED}>Unassigned</option>{projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select><button type="button" onClick={() => void mutate(() => reassignCapture(selected.id, scopeFrom(scopeValue), scopeFrom(target), selected.revision))}>Reassign</button>
-        <button type="button" onClick={() => void mutate(() => transitionCapture(selected.id, "discard", scopeFrom(scopeValue), selected.revision))}>Discard</button><button type="button" onClick={() => void convert()}>Convert to Source</button></>}
+  return <><PageHeader eyebrow="Triage" title="Capture Inbox" description="Browse and act on one exact scope at a time." />
+    <section className="panel workspace-panel capture-toolbar">
+      <div className="state-tabs" role="tablist" aria-label="Capture state">{(["pending", "processed", "discarded"] as CaptureState[]).map(value => <button key={value} role="tab" aria-selected={state === value} className={state === value ? "active" : "secondary"} type="button" onClick={() => { invalidate(); setState(value); }}>{value[0].toUpperCase() + value.slice(1)}</button>)}</div>
+      <form className="filter-toolbar" onSubmit={submitSearch}>
+        <label htmlFor="inbox-scope">Exact scope</label><select id="inbox-scope" value={scopeValue} onChange={event => { invalidate(); setScopeValue(event.target.value); }}><option value={UNASSIGNED}>Unassigned</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select>
+        <label htmlFor="inbox-search">Lexical search</label><input id="inbox-search" value={search} maxLength={200} onChange={event => setSearch(event.target.value)} />
+        <button type="submit">Search</button><button className="secondary" type="button" onClick={() => { invalidate(); setSearch(""); setAppliedSearch(""); setRequestAttempt(value => value + 1); }}>Clear search</button>
+      </form>
+    </section>
+    <p className="capture-status" role={message.includes("could not") ? "alert" : "status"} aria-live="polite">{message}</p>
+    <section className="panel workspace-panel" aria-labelledby="capture-list-heading" aria-busy={loading}>
+      <h2 id="capture-list-heading">{state[0].toUpperCase() + state.slice(1)} captures</h2>
+      <ul className="capture-list neutral-record-list">{items.map(item => <li key={item.id}><button type="button" onClick={() => void select(item)}><span className="hostile-text" dir="auto">{item.content}</span><small>{item.state}</small></button></li>)}</ul>
+      <div className="button-row">{stack.length > 0 && <button className="secondary" type="button" onClick={() => void load(stack.at(-2), "previous")}>Previous page</button>}{next && <button className="secondary" type="button" onClick={() => void load(next, "next")}>Next page</button>}</div>
+    </section>
+    {selected && <section className="capture-drawer capture-detail" role="dialog" aria-modal="false" aria-labelledby="capture-detail-heading">
+      <div className="section-heading"><h2 id="capture-detail-heading">Capture detail</h2><button className="icon-button" type="button" aria-label="Close capture detail" onClick={() => { setSelected(null); setSource(null); }}>&times;</button></div>
+      <p className="hostile-text" dir="auto">{selected.content}</p>
+      <details className="advanced-disclosure"><summary>Record metadata</summary><dl><div><dt>State</dt><dd>{selected.state}</dd></div><div><dt>Revision</dt><dd>{selected.revision}</dd></div></dl></details>
+      {selected.state === "pending" && <div className="capture-detail-sections">
+        <section aria-labelledby="capture-edit-heading"><h3 id="capture-edit-heading">Edit capture</h3><label htmlFor="capture-edit">Plain text</label><textarea id="capture-edit" value={edit} maxLength={8000} onChange={event => setEdit(event.target.value)} /><button type="button" onClick={() => void mutate(() => editCapture(selected.id, scopeFrom(scopeValue), selected.revision, edit))}>Save changes</button></section>
+        <section aria-labelledby="capture-reassign-heading"><h3 id="capture-reassign-heading">Change context</h3><label htmlFor="capture-target">Move to Project or Unassigned</label><select id="capture-target" value={target} onChange={event => setTarget(event.target.value)}><option value={UNASSIGNED}>Unassigned</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select><button type="button" onClick={() => void mutate(() => reassignCapture(selected.id, scopeFrom(scopeValue), scopeFrom(target), selected.revision))}>Move capture</button></section>
+        <section aria-labelledby="capture-convert-heading"><h3 id="capture-convert-heading">Create a Source</h3><p>Convert this exact revision into an audited Source in the current scope.</p><div className="button-row"><button type="button" onClick={() => void convert()}>Convert to Source</button><button className="secondary" type="button" onClick={() => void mutate(() => transitionCapture(selected.id, "discard", scopeFrom(scopeValue), selected.revision))}>Discard capture</button></div></section>
+      </div>}
       {selected.state === "discarded" && <button type="button" onClick={() => void mutate(() => transitionCapture(selected.id, "restore", scopeFrom(scopeValue), selected.revision))}>Restore</button>}
       {selected.state === "processed" && <button type="button" onClick={() => void reopen()}>Reopen scoped Source</button>}
-      {source && <article aria-labelledby="resolved-source"><h3 id="resolved-source">Authorized Source</h3><p className="hostile-text" dir="auto">{source.name}</p><dl><div><dt>Type</dt><dd>{source.source_type}</dd></div><div><dt>Created</dt><dd>{new Date(source.created_at).toLocaleString()}</dd></div></dl></article>}
-    </section>}</>;
+      {source && <article aria-labelledby="resolved-source"><h3 id="resolved-source">Authorized Source</h3><p className="hostile-text" dir="auto">{source.name}</p><dl><div><dt>Type</dt><dd>{source.source_type}</dd></div><div><dt>Created</dt><dd>{new Date(source.created_at).toLocaleString()}</dd></div></dl><ExtractionPanel sourceId={source.id} scope={selected.project_id === null ? { kind: "unassigned" } : { kind: "project", projectId: selected.project_id }} /></article>}
+    </section>}
+  </>;
 }

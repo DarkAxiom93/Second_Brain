@@ -38,6 +38,7 @@ describe("sources list and creation", () => {
 
   it("focuses the first invalid field and sends the exact trimmed creation body", async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(response([])).mockResolvedValueOnce(response(source)); vi.stubGlobal("fetch", fetchMock); renderList();
+    await userEvent.click(screen.getByRole("button", { name: "New source" }));
     await userEvent.click(screen.getByRole("button", { name: "Create source" })); expect(screen.getByLabelText("Source type")).toHaveFocus();
     await userEvent.type(screen.getByLabelText("Source type"), " note "); await userEvent.type(screen.getByLabelText("Name"), " Research notes "); await userEvent.type(screen.getByLabelText(/Reference/), " page 2 ");
     await userEvent.click(screen.getByRole("button", { name: "Create source" }));
@@ -48,6 +49,7 @@ describe("sources list and creation", () => {
   it("prevents duplicate submission and keeps values after failure", async () => {
     let resolveCreate!: (value: Response) => void;
     const fetchMock = vi.fn().mockResolvedValueOnce(response([])).mockImplementationOnce(() => new Promise<Response>((resolve) => { resolveCreate = resolve; })); vi.stubGlobal("fetch", fetchMock); renderList();
+    await userEvent.click(screen.getByRole("button", { name: "New source" }));
     await userEvent.type(screen.getByLabelText("Source type"), "note"); await userEvent.type(screen.getByLabelText("Name"), "Keep me");
     const submit = screen.getByRole("button", { name: "Create source" }); await userEvent.click(submit); expect(submit).toBeDisabled(); expect(fetchMock).toHaveBeenCalledTimes(2);
     resolveCreate(response({}, 503)); expect(await screen.findByRole("alert")).toHaveTextContent("could not be created"); expect(screen.getByLabelText("Name")).toHaveValue("Keep me");

@@ -24,6 +24,15 @@
 
 ## Verification
 
+Use a review-before-Full workflow for checkpoints that require product-owner or
+other consolidated review: run affected focused checks while implementing,
+prepare the review handoff, and stop for that review before running Full. After
+the review is approved and any requested corrections are complete, run the
+mandatory Full verification before final checkpoint approval, release, or
+merge. Review-before-Full changes timing only; it never removes or weakens a
+security, database, migration, integration, release, or final verification
+gate.
+
 Run these checks before handing off changes:
 
 ```powershell

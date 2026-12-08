@@ -25,7 +25,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); sessio
 describe("Context Hub", () => {
   it("provides the route and navigation but performs no Hub read before exact scope submission", async () => {
     const fetchMock = vi.fn().mockResolvedValue(response(projects)); vi.stubGlobal("fetch", fetchMock); renderHub();
-    expect(screen.getByRole("link", { name: "Context Hub" })).toHaveClass("active");
+    expect(screen.getByRole("link", { name: "Knowledge" })).toHaveClass("active");
     expect(screen.getByRole("heading", { name: "Context Hub" })).toBeInTheDocument();
     await screen.findByRole("option", { name: "Alpha" });
     expect(fetchMock).toHaveBeenCalledTimes(1);

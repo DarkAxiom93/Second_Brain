@@ -14,18 +14,18 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe("Memories browser", () => {
   it("renders a real page without N+1 detail requests and keeps evidence off cards", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(response([memory])); vi.stubGlobal("fetch", fetchMock); list();
+    const fetchMock = vi.fn((url: string) => Promise.resolve(response(url.includes("/projects?") ? [] : [memory]))); vi.stubGlobal("fetch", fetchMock); list();
     expect(await screen.findByRole("link", { name: "A fact" })).toHaveAttribute("href", `/memories/${ID}`);
     expect(screen.queryByText("Private evidence body")).not.toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
   it("applies persisted filters and paginates", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(response(Array(20).fill(null).map((_, i) => ({ ...memory, id: `${String(i + 1).padStart(8, "0")}-1111-4111-8111-111111111111` })))); vi.stubGlobal("fetch", fetchMock); list(); await screen.findAllByRole("link", { name: "A fact" });
+    const memories = Array(20).fill(null).map((_, i) => ({ ...memory, id: `${String(i + 1).padStart(8, "0")}-1111-4111-8111-111111111111` })); const fetchMock = vi.fn((url: string) => Promise.resolve(response(url.includes("/projects?") ? [] : memories))); vi.stubGlobal("fetch", fetchMock); list(); await screen.findAllByRole("link", { name: "A fact" });
     await userEvent.selectOptions(screen.getByLabelText("Status"), "expired"); await userEvent.type(screen.getByLabelText(/Minimum confidence/), "0.6"); await userEvent.click(screen.getByRole("button", { name: "Apply filters" }));
     await waitFor(() => expect(fetchMock).toHaveBeenLastCalledWith("/api/memories?status=expired&confidence_min=0.6&limit=20&offset=0", expect.anything()));
     await userEvent.click(screen.getByRole("button", { name: "Next" })); await waitFor(() => expect(fetchMock).toHaveBeenLastCalledWith(expect.stringContaining("offset=20"), expect.anything()));
   });
-  it("shows failure and supports manual Retry", async () => { const fetchMock = vi.fn().mockRejectedValueOnce(new Error()).mockResolvedValueOnce(response([])); vi.stubGlobal("fetch", fetchMock); list(); await userEvent.click(await screen.findByRole("button", { name: "Retry" })); expect(await screen.findByText(/No Memories match/)).toBeInTheDocument(); expect(fetchMock).toHaveBeenCalledTimes(2); });
+  it("shows failure and supports manual Retry", async () => { let memoryCalls = 0; const fetchMock = vi.fn((url: string) => url.includes("/projects?") ? Promise.resolve(response([])) : ++memoryCalls === 1 ? Promise.reject(new Error()) : Promise.resolve(response([]))); vi.stubGlobal("fetch", fetchMock); list(); await userEvent.click(await screen.findByRole("button", { name: "Retry" })); expect(await screen.findByText(/No Memories match/)).toBeInTheDocument(); expect(fetchMock).toHaveBeenCalledTimes(3); });
 });
 
 describe("Memory detail", () => {

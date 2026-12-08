@@ -11,6 +11,21 @@ only the verified `second_brain_test` database.
 
 ## Required checks
 
+### Review-before-Full workflow
+
+When an approved checkpoint explicitly calls for consolidated product-owner or
+stakeholder review, implementation uses focused verification first. Run every
+affected lint, type, test, build, and safe behavior check; document the results
+and known limitations; then stop at the requested review boundary without
+running Full. Once that review is approved, resolve its findings and run Full
+before final checkpoint approval, release, merge, or any claim that the full
+verification contract has passed.
+
+This sequencing does not make focused checks authoritative and does not waive,
+skip, narrow, or reorder any mandatory final, security, database-identity,
+migration, integration, or release gate. A checkpoint that has only passed the
+focused review stage remains pending final Full verification.
+
 Full approval requires `pip check`, Ruff lint, Ruff format check, mypy, the
 complete pytest suite, `alembic current`, `alembic heads`, `alembic check`, and
 `git diff --check`. It also requires frontend ESLint, TypeScript checking,

@@ -363,7 +363,10 @@ and bidi, installed-browser/Hebrew retrieval gates, and Capture usability. Phase
 B covers manual Tasks, explicit Capture-to-Task, and a deterministic read-only
 Personal Command Center.
 
-The reviewed sequence is CP125-126 provider reliability; CP127-128 launcher;
+The product-owner-prioritized sequence splits CP126 into CP126-A modern UI/UX
+redesign and CP126-B extraction frontend reliability and joined acceptance.
+CP126-A stops for visual review before CP126-B begins. The remaining sequence is
+CP127-128 launcher;
 CP129-131 localization/browser/retrieval; CP132-133 Capture usability; CP134 Task
 architecture; CP135-136 Task implementation; CP137 Command Center; CP138 security
 gate; CP139 joined acceptance; and CP140 hardening. CP124 starts no executable
