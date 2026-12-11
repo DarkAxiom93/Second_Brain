@@ -8,50 +8,48 @@ from sqlalchemy import inspect, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.db.session import get_engine, reset_database_state
+from app.db.session import get_engine
 from app.models import Memory, MemorySource, Source
-from tests.integration.conftest import (
-    run_verified_alembic,
-    verify_connected_test_database,
-)
+from tests.integration.conftest import verify_connected_test_database
+from tests.integration.migration_schema_isolation import owned_migration_schema
 
 
 def test_upgrade_from_0002_downgrade_and_reupgrade(
     test_database_url: str, alembic_config: Config
 ) -> None:
-    run_verified_alembic(
-        test_database_url, alembic_config, "downgrade", "0002_projects_memories"
-    )
-    assert set(inspect(get_engine()).get_table_names()) == {
-        "alembic_version",
-        "projects",
-        "memories",
-    }
-    run_verified_alembic(test_database_url, alembic_config, "upgrade", "0003_sources")
-    assert set(inspect(get_engine()).get_table_names()) == {
-        "alembic_version",
-        "projects",
-        "memories",
-        "sources",
-        "memory_sources",
-    }
-    run_verified_alembic(
-        test_database_url, alembic_config, "downgrade", "0002_projects_memories"
-    )
-    assert set(inspect(get_engine()).get_table_names()) == {
-        "alembic_version",
-        "projects",
-        "memories",
-    }
-    with get_engine().connect() as connection:
+    del alembic_config  # The isolated connection owns a private Alembic config.
+    with owned_migration_schema(test_database_url) as owned:
+        connection = owned.connection
+        owned.migrate(test_database_url, "upgrade", "0002_projects_memories")
+        assert set(inspect(connection).get_table_names(schema=owned.schema)) == {
+            "alembic_version",
+            "cp127_owner",
+            "projects",
+            "memories",
+        }
+        owned.migrate(test_database_url, "upgrade", "0003_sources")
+        assert set(inspect(connection).get_table_names(schema=owned.schema)) == {
+            "alembic_version",
+            "cp127_owner",
+            "projects",
+            "memories",
+            "sources",
+            "memory_sources",
+        }
+        owned.migrate(test_database_url, "downgrade", "0002_projects_memories")
+        assert set(inspect(connection).get_table_names(schema=owned.schema)) == {
+            "alembic_version",
+            "cp127_owner",
+            "projects",
+            "memories",
+        }
         assert (
             connection.scalar(
                 text("SELECT count(*) FROM pg_extension WHERE extname = 'vector'")
             )
             == 1
         )
-    run_verified_alembic(test_database_url, alembic_config, "upgrade", "head")
-    reset_database_state()
+        owned.migrate(test_database_url, "upgrade", "head")
 
 
 def test_source_schema_and_relationship_behavior(

@@ -7,7 +7,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from alembic.config import Config
 from sqlalchemy import delete, inspect, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -26,7 +25,6 @@ from app.repositories.connectors import (
     record_item_revision,
 )
 from tests.integration.conftest import (
-    run_verified_alembic,
     verify_connected_test_database,
 )
 
@@ -312,27 +310,3 @@ def test_project_export_v1_excludes_all_connector_data(tmp_path: Path) -> None:
         unpacked = b"".join(archive.read(name) for name in archive.namelist())
     assert reference.encode() not in unpacked
     assert b"operator_refresh" not in unpacked
-
-
-def test_connector_migration_test_database_lifecycle(
-    migrated_test_database: None,
-    test_database_url: str,
-    alembic_config: Config,
-) -> None:
-    verify_connected_test_database(test_database_url)
-    try:
-        run_verified_alembic(
-            test_database_url,
-            alembic_config,
-            "downgrade",
-            "0011_automation_persistence",
-        )
-        assert not inspect(get_engine()).has_table("connector_accounts")
-        with get_engine().connect() as connection:
-            assert (
-                connection.scalar(text("SELECT version_num FROM alembic_version"))
-                == "0011_automation_persistence"
-            )
-    finally:
-        run_verified_alembic(test_database_url, alembic_config, "upgrade", "head")
-    assert inspect(get_engine()).has_table("external_items")

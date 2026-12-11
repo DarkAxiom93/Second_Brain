@@ -9,12 +9,10 @@ from sqlalchemy import inspect, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.db.session import get_engine, reset_database_state
+from app.db.session import get_engine
 from app.models import Memory, MemorySource, Project, Source
-from tests.integration.conftest import (
-    run_verified_alembic,
-    verify_connected_test_database,
-)
+from tests.integration.conftest import verify_connected_test_database
+from tests.integration.migration_schema_isolation import owned_migration_schema
 
 ALLOWED_TYPES = (
     "working",
@@ -42,20 +40,16 @@ METADATA_COLUMNS = {
 def test_metadata_migration_lifecycle_preserves_rows(
     test_database_url: str, alembic_config: Config
 ) -> None:
-    run_verified_alembic(test_database_url, alembic_config, "downgrade", "0003_sources")
-    engine = get_engine()
-    with engine.begin() as connection:
-        connection.execute(text("DELETE FROM memory_sources"))
-        connection.execute(text("DELETE FROM memories"))
+    del alembic_config  # Private schema owns its own Alembic connection.
+    with owned_migration_schema(test_database_url) as owned:
+        connection = owned.connection
+        owned.migrate(test_database_url, "upgrade", "0003_sources")
         memory_id = uuid.uuid4()
         connection.execute(
             text("INSERT INTO memories (id, content) VALUES (:id, 'legacy')"),
             {"id": memory_id},
         )
-    run_verified_alembic(
-        test_database_url, alembic_config, "upgrade", "0004_memory_metadata"
-    )
-    with engine.connect() as connection:
+        owned.migrate(test_database_url, "upgrade", "0004_memory_metadata")
         row = (
             connection.execute(
                 text("SELECT * FROM memories WHERE id = :id"), {"id": memory_id}
@@ -73,28 +67,29 @@ def test_metadata_migration_lifecycle_preserves_rows(
             connection.scalar(text("SELECT version_num FROM alembic_version"))
             == "0004_memory_metadata"
         )
-    run_verified_alembic(test_database_url, alembic_config, "downgrade", "0003_sources")
-    inspector = inspect(engine)
-    assert not (
-        METADATA_COLUMNS
-        & {column["name"] for column in inspector.get_columns("memories")}
-    )
-    assert set(inspector.get_table_names()) == {
-        "alembic_version",
-        "projects",
-        "memories",
-        "sources",
-        "memory_sources",
-    }
-    with engine.connect() as connection:
+        owned.migrate(test_database_url, "downgrade", "0003_sources")
+        inspector = inspect(connection)
+        assert not (
+            METADATA_COLUMNS
+            & {
+                column["name"]
+                for column in inspector.get_columns("memories", schema=owned.schema)
+            }
+        )
+        assert set(inspector.get_table_names(schema=owned.schema)) == {
+            "alembic_version",
+            "cp127_owner",
+            "projects",
+            "memories",
+            "sources",
+            "memory_sources",
+        }
         assert (
             connection.scalar(
                 text("SELECT count(*) FROM pg_extension WHERE extname = 'vector'")
             )
             == 1
         )
-    run_verified_alembic(test_database_url, alembic_config, "upgrade", "head")
-    reset_database_state()
 
 
 def test_metadata_defaults_values_constraints_and_superseding(

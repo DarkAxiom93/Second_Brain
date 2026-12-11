@@ -22,6 +22,28 @@ provider, or remove the PostgreSQL volume.
 .\scripts\copy-chat-handoff.ps1
 ```
 
+## Explicit local launcher
+
+`start-second-brain.ps1` and `stop-second-brain.ps1` serialize operations with a
+repository-local lock and retain only verified launcher ownership. Healthy
+pre-existing services may be reused but never become launcher-owned. Start does
+not install dependencies, run migrations, start schedulers, or call providers.
+
+```powershell
+.\scripts\start-second-brain.ps1
+.\scripts\start-second-brain.ps1 -NoBrowser
+.\scripts\start-second-brain.ps1 -StartDockerDesktop
+.\scripts\stop-second-brain.ps1
+```
+
+Shortcut installation is a separate current-user action. Preview it before the
+explicit install; neither command launches the application:
+
+```powershell
+.\scripts\install-desktop-shortcuts.ps1 -WhatIf
+.\scripts\install-desktop-shortcuts.ps1
+```
+
 `verify.ps1 -Mode Quick` is the local loop. With no reliable repository-wide
 unit/integration marker, it collects root-level tests while deselecting exactly
 the one diagnostics-script test that requires live `second_brain_test`; the

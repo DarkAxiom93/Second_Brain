@@ -1,13 +1,14 @@
 """Integration tests for the pgvector baseline migration."""
 
 import uuid
+from contextlib import nullcontext
 
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 from sqlalchemy import inspect, text
 
 from app.db.session import get_engine
-from tests.integration.conftest import run_verified_alembic
+from tests.integration.migration_schema_isolation import owned_migration_schema
 
 
 def test_alembic_upgrade_reaches_head(migrated_test_database: None) -> None:
@@ -165,72 +166,47 @@ def test_migration_graph_has_expected_single_head(
 
 
 def test_automation_migration_test_database_downgrade_upgrade_lifecycle(
-    migrated_test_database: None,
     test_database_url: str,
-    alembic_config: Config,
 ) -> None:
-    try:
-        run_verified_alembic(
-            test_database_url,
-            alembic_config,
-            "downgrade",
-            "0010_agent_runtime_persistence",
-        )
-        assert not inspect(get_engine()).has_table("automations")
-        with get_engine().connect() as connection:
-            assert (
-                connection.scalar(text("SELECT version_num FROM alembic_version"))
-                == "0010_agent_runtime_persistence"
-            )
-    finally:
-        run_verified_alembic(test_database_url, alembic_config, "upgrade", "head")
-    assert inspect(get_engine()).has_table("automations")
+    with owned_migration_schema(test_database_url) as owned:
+        owned.migrate(test_database_url, "upgrade", "head")
+        owned.migrate(test_database_url, "downgrade", "0010_agent_runtime_persistence")
+        inspector = inspect(owned.connection)
+        assert not inspector.has_table("automations", schema=owned.schema)
+        assert owned.connection.scalar(
+            text("SELECT version_num FROM alembic_version")
+        ) == ("0010_agent_runtime_persistence")
+        owned.migrate(test_database_url, "upgrade", "head")
+        assert inspect(owned.connection).has_table("automations", schema=owned.schema)
 
 
 def test_capture_migration_upgrades_exact_0016_to_0017(
-    migrated_test_database: None,
     test_database_url: str,
-    alembic_config: Config,
 ) -> None:
-    try:
-        run_verified_alembic(
-            test_database_url,
-            alembic_config,
-            "downgrade",
-            "0016_calendar_event_observations",
+    with owned_migration_schema(test_database_url) as owned:
+        owned.migrate(test_database_url, "upgrade", "head")
+        owned.migrate(
+            test_database_url, "downgrade", "0016_calendar_event_observations"
         )
-        assert not inspect(get_engine()).has_table("capture_items")
-        run_verified_alembic(
-            test_database_url,
-            alembic_config,
-            "upgrade",
-            "0017_capture_items",
+        assert not inspect(owned.connection).has_table(
+            "capture_items", schema=owned.schema
         )
-        assert inspect(get_engine()).has_table("capture_items")
-        with get_engine().connect() as connection:
-            assert (
-                connection.scalar(text("SELECT version_num FROM alembic_version"))
-                == "0017_capture_items"
-            )
-    finally:
-        run_verified_alembic(test_database_url, alembic_config, "upgrade", "head")
+        owned.migrate(test_database_url, "upgrade", "0017_capture_items")
+        assert inspect(owned.connection).has_table("capture_items", schema=owned.schema)
+        assert owned.connection.scalar(
+            text("SELECT version_num FROM alembic_version")
+        ) == ("0017_capture_items")
 
 
 def test_extraction_reconciliation_migration_preserves_runs_and_lifecycle(
-    migrated_test_database: None,
     test_database_url: str,
-    alembic_config: Config,
 ) -> None:
     source_id, document_id = uuid.uuid4(), uuid.uuid4()
     failed_id, pending_id = uuid.uuid4(), uuid.uuid4()
-    try:
-        run_verified_alembic(
-            test_database_url,
-            alembic_config,
-            "downgrade",
-            "0017_capture_items",
-        )
-        with get_engine().begin() as connection:
+    with owned_migration_schema(test_database_url) as owned:
+        connection = owned.connection
+        owned.migrate(test_database_url, "upgrade", "0017_capture_items")
+        with nullcontext(connection) as connection:
             assert connection.scalar(text("SELECT current_database()")) == (
                 "second_brain_test"
             )
@@ -267,8 +243,8 @@ def test_extraction_reconciliation_migration_preserves_runs_and_lifecycle(
                     "hash2": "b" * 64,
                 },
             )
-        run_verified_alembic(test_database_url, alembic_config, "upgrade", "head")
-        with get_engine().connect() as connection:
+        owned.migrate(test_database_url, "upgrade", "head")
+        with nullcontext(connection) as connection:
             rows = connection.execute(
                 text(
                     "SELECT id, attempt, run_status, error_code "
@@ -282,22 +258,28 @@ def test_extraction_reconciliation_migration_preserves_runs_and_lifecycle(
             (1, "pending", None),
         }
 
-        inspector = inspect(get_engine())
-        assert inspector.has_table("memory_extraction_operations")
+        inspector = inspect(connection)
+        assert inspector.has_table("memory_extraction_operations", schema=owned.schema)
         operation_columns = {
             column["name"]: column
-            for column in inspector.get_columns("memory_extraction_operations")
+            for column in inspector.get_columns(
+                "memory_extraction_operations", schema=owned.schema
+            )
         }
         assert operation_columns["id"]["nullable"] is False
         assert operation_columns["run_id"]["nullable"] is False
         assert operation_columns["project_id"]["nullable"] is True
         assert {
             index["name"]
-            for index in inspector.get_indexes("memory_extraction_operations")
+            for index in inspector.get_indexes(
+                "memory_extraction_operations", schema=owned.schema
+            )
         } == {"ix_memory_extraction_operations_run_id"}
         assert {
             (tuple(fk["constrained_columns"]), fk["referred_table"])
-            for fk in inspector.get_foreign_keys("memory_extraction_operations")
+            for fk in inspector.get_foreign_keys(
+                "memory_extraction_operations", schema=owned.schema
+            )
         } == {
             (("run_id",), "memory_extraction_runs"),
             (("source_id",), "sources"),
@@ -305,14 +287,11 @@ def test_extraction_reconciliation_migration_preserves_runs_and_lifecycle(
             (("project_id",), "projects"),
         }
 
-        run_verified_alembic(
-            test_database_url,
-            alembic_config,
-            "downgrade",
-            "0017_capture_items",
+        owned.migrate(test_database_url, "downgrade", "0017_capture_items")
+        assert not inspect(connection).has_table(
+            "memory_extraction_operations", schema=owned.schema
         )
-        assert not inspect(get_engine()).has_table("memory_extraction_operations")
-        with get_engine().connect() as connection:
+        with nullcontext(connection) as connection:
             preserved = connection.execute(
                 text(
                     "SELECT run_status, error_code FROM memory_extraction_runs "
@@ -324,14 +303,4 @@ def test_extraction_reconciliation_migration_preserves_runs_and_lifecycle(
             ("failed", "invalid_provider_response"),
             ("pending", None),
         }
-        run_verified_alembic(test_database_url, alembic_config, "upgrade", "head")
-    finally:
-        run_verified_alembic(test_database_url, alembic_config, "upgrade", "head")
-        with get_engine().begin() as connection:
-            assert connection.scalar(text("SELECT current_database()")) == (
-                "second_brain_test"
-            )
-            connection.execute(
-                text("DELETE FROM sources WHERE id = :source_id"),
-                {"source_id": source_id},
-            )
+        owned.migrate(test_database_url, "upgrade", "head")

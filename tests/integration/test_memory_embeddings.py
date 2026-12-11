@@ -12,9 +12,9 @@ from sqlalchemy.orm import Session
 from app.db.session import get_engine
 from app.models import Memory, MemoryEmbedding
 from tests.integration.conftest import (
-    run_verified_alembic,
     verify_connected_test_database,
 )
+from tests.integration.migration_schema_isolation import owned_migration_schema
 
 DIMENSIONS = 1536
 INPUT_HASH = "a" * 64
@@ -29,19 +29,16 @@ def fixed_vector(first: float, second: float = 0.0) -> list[float]:
 def test_embedding_migration_lifecycle_preserves_existing_memory(
     test_database_url: str, alembic_config: Config
 ) -> None:
-    run_verified_alembic(
-        test_database_url, alembic_config, "downgrade", "0005_memory_search"
-    )
-    memory_id = uuid.uuid4()
-    with get_engine().begin() as connection:
+    del alembic_config  # Private schema owns its own Alembic connection.
+    with owned_migration_schema(test_database_url) as owned:
+        connection = owned.connection
+        owned.migrate(test_database_url, "upgrade", "0005_memory_search")
+        memory_id = uuid.uuid4()
         connection.execute(
             text("INSERT INTO memories (id, content) VALUES (:id, 'preexisting')"),
             {"id": memory_id},
         )
-    run_verified_alembic(
-        test_database_url, alembic_config, "upgrade", "0006_memory_embeddings"
-    )
-    with get_engine().connect() as connection:
+        owned.migrate(test_database_url, "upgrade", "0006_memory_embeddings")
         assert connection.scalar(text("SELECT version_num FROM alembic_version")) == (
             "0006_memory_embeddings"
         )
@@ -52,11 +49,10 @@ def test_embedding_migration_lifecycle_preserves_existing_memory(
             == 1
         )
         assert connection.scalar(text("SELECT count(*) FROM memory_embeddings")) == 0
-    run_verified_alembic(
-        test_database_url, alembic_config, "downgrade", "0005_memory_search"
-    )
-    assert "memory_embeddings" not in inspect(get_engine()).get_table_names()
-    with get_engine().connect() as connection:
+        owned.migrate(test_database_url, "downgrade", "0005_memory_search")
+        assert "memory_embeddings" not in inspect(connection).get_table_names(
+            schema=owned.schema
+        )
         assert (
             connection.scalar(
                 text("SELECT count(*) FROM memories WHERE id=:id"), {"id": memory_id}
@@ -76,13 +72,17 @@ def test_embedding_migration_lifecycle_preserves_existing_memory(
             connection.scalar(
                 text(
                     "SELECT count(*) FROM pg_indexes WHERE tablename='memories' "
-                    "AND indexname='ix_memories_search_vector'"
-                )
+                    "AND indexname='ix_memories_search_vector' "
+                    "AND schemaname=:schema"
+                ),
+                {"schema": owned.schema},
             )
             == 1
         )
-    run_verified_alembic(test_database_url, alembic_config, "upgrade", "head")
-    assert "memory_embeddings" in inspect(get_engine()).get_table_names()
+        owned.migrate(test_database_url, "upgrade", "head")
+        assert "memory_embeddings" in inspect(connection).get_table_names(
+            schema=owned.schema
+        )
 
 
 def test_embedding_storage_constraints_relationships_and_distance(

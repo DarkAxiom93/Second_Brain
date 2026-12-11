@@ -1,5 +1,6 @@
 """Checkpoint 100 persistence and export isolation tests."""
 
+import os
 import uuid
 import zipfile
 from collections.abc import Generator
@@ -7,7 +8,7 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from sqlalchemy import delete, inspect
+from sqlalchemy import delete, inspect, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -33,25 +34,69 @@ from app.repositories.calendar import (
     record_event_observation,
     record_event_revision,
 )
-from tests.integration.conftest import verify_connected_test_database
+from scripts.isolated_test_db import url as isolated_url
+from scripts.isolated_test_db import verify as verify_isolated_run
 
 
 @pytest.fixture(autouse=True)
 def clean_calendar_tables(
     migrated_test_database: None, test_database_url: str
-) -> Generator[None, None, None]:
-    verify_connected_test_database(test_database_url)
-    with Session(get_engine()) as session:
-        for model in (
-            CalendarEventObservation,
-            CalendarEventRevision,
-            CalendarSyncRun,
-            CalendarIdentity,
-            CalendarAccountRevision,
+) -> Generator[set[uuid.UUID], None, None]:
+    """Clean only the exact isolated run; retain other Projects."""
+
+    manifest = os.environ.get("CP127_ISOLATED_MANIFEST")
+    if not manifest:
+        raise pytest.UsageError("calendar cleanup requires an isolated run")
+    manifest_path = Path(manifest)
+    owned_project_ids: set[uuid.UUID] = set()
+
+    def assert_target(session: Session) -> None:
+        run = verify_isolated_run(manifest_path)
+        bind = session.get_bind()
+        if (
+            test_database_url != isolated_url(run)
+            or bind.url.render_as_string(hide_password=False) != test_database_url
         ):
-            session.execute(delete(model))
-        session.commit()
-    yield
+            raise pytest.UsageError("calendar cleanup target mismatch")
+        database, role, started = session.execute(
+            text("SELECT current_database(), current_user, pg_postmaster_start_time()")
+        ).one()
+        if (
+            database != "second_brain_test"
+            or role != run["role"]
+            or str(started) != run["postmaster_start"]
+        ):
+            raise pytest.UsageError("calendar cleanup live identity mismatch")
+
+    def clean() -> None:
+        with Session(get_engine()) as session:
+            for model in (
+                CalendarEventObservation,
+                CalendarEventRevision,
+                CalendarSyncRun,
+                CalendarIdentity,
+                CalendarAccountRevision,
+            ):
+                assert_target(session)
+                session.execute(delete(model))
+            if owned_project_ids:
+                assert_target(session)
+                session.execute(
+                    delete(Project).where(Project.id.in_(owned_project_ids))
+                )
+            session.commit()
+        if owned_project_ids:
+            with Session(get_engine()) as session:
+                assert_target(session)
+                assert not session.scalars(
+                    select(Project.id).where(Project.id.in_(owned_project_ids))
+                ).all(), "calendar test Projects remain after teardown"
+
+    clean()
+    try:
+        yield owned_project_ids
+    finally:
+        clean()
 
 
 def _account(**changes: object) -> CalendarAccountRevision:
@@ -156,9 +201,13 @@ def test_tables_safe_fields_and_one_active_sync() -> None:
             session.flush()
 
 
-def test_scope_ownership_revision_replay_and_historical_scope() -> None:
+def test_scope_ownership_revision_replay_and_historical_scope(
+    clean_calendar_tables: set[uuid.UUID],
+) -> None:
     with Session(get_engine()) as session:
-        project = Project(name="calendar-" + uuid.uuid4().hex)
+        project_id = uuid.uuid4()
+        clean_calendar_tables.add(project_id)
+        project = Project(id=project_id, name="calendar-" + uuid.uuid4().hex)
         session.add(project)
         session.flush()
         account, _, run = _graph(session, project_id=project.id)
@@ -269,10 +318,14 @@ def test_observation_uniqueness_and_cross_lineage_substitution_fail_closed() -> 
 
 
 @pytest.mark.cp113_security
-def test_export_v1_excludes_calendar_and_secret_canary(tmp_path: Path) -> None:
+def test_export_v1_excludes_calendar_and_secret_canary(
+    tmp_path: Path, clean_calendar_tables: set[uuid.UUID]
+) -> None:
     canary = "sbcred:v1:32345678-1234-4123-8123-123456789abc"
     with Session(get_engine()) as session:
-        project = Project(name="calendar-export-" + uuid.uuid4().hex)
+        project_id = uuid.uuid4()
+        clean_calendar_tables.add(project_id)
+        project = Project(id=project_id, name="calendar-export-" + uuid.uuid4().hex)
         session.add(project)
         session.flush()
         _, _, run = _graph(session, project_id=project.id, credential_reference=canary)

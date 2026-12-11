@@ -1,5 +1,6 @@
 """Focused read-only checks for configuration, PostgreSQL, and Alembic."""
 
+import os
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
@@ -100,6 +101,14 @@ def validate_database_target(
         and parsed.port == EXPECTED_PORT
         and parsed.database == expected
     )
+    isolated_manifest = os.environ.get("CP127_ISOLATED_MANIFEST")
+    if mode == "test" and isolated_manifest:
+        try:
+            from scripts.isolated_test_db import url, verify
+
+            identity_ok = value == url(verify(Path(isolated_manifest)))
+        except Exception:
+            identity_ok = False
     checks.append(
         check(
             "database_identity",

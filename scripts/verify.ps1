@@ -16,6 +16,9 @@ $tempRoot = [System.IO.Path]::GetFullPath([System.IO.Path]::GetTempPath()).TrimE
 $pytestRunId = [System.Guid]::NewGuid().ToString("N")
 $pytestBaseTemp = Join-Path $tempRoot ($pytestTempPrefix + $pytestRunId)
 $pytestBaseTemp = [System.IO.Path]::GetFullPath($pytestBaseTemp)
+$pytestEvidence = Join-Path $tempRoot ("second-brain-full-pytest-" + $pytestRunId + ".log")
+$isolatedManifest = Join-Path $tempRoot ("second-brain-isolated-" + $pytestRunId + ".json")
+$isolatedHelper = Join-Path $PSScriptRoot "isolated_test_db.py"
 $expectedTempPrefix = $tempRoot + [System.IO.Path]::DirectorySeparatorChar
 
 function Assert-PytestTempPathSafe {
@@ -49,18 +52,36 @@ function Invoke-Stage {
     if ($result.ExitCode -ne 0) { throw "$Name failed with exit code $($result.ExitCode)." }
 }
 
+function Invoke-IsolatedDatabase {
+    param([string]$Action)
+    $result = Invoke-IsolatedProcess -FilePath $python -ArgumentList @($isolatedHelper, $Action, $isolatedManifest) -WorkingDirectory $repoRoot
+    if ($result.ExitCode -ne 0) {
+        Write-ProcessResult $result
+        throw "Isolated test PostgreSQL $Action failed. Evidence: $isolatedManifest"
+    }
+    return $result.StandardOutput.Trim()
+}
+
 $verificationFailure = $null
+$isolatedStarted = $false
 Push-Location $repoRoot
 try {
     if ($SkipDatabase) {
         Write-Warning "PostgreSQL verification was not performed. This is insufficient for final checkpoint approval."
     } elseif ($Mode -eq "Full") {
+        $null = Invoke-IsolatedDatabase "start"
+        $isolatedStarted = $true
+        $env:CP127_ISOLATED_MANIFEST = $isolatedManifest
+        $isolatedUrl = Invoke-IsolatedDatabase "url"
+        $env:DATABASE_URL = $isolatedUrl
+        $env:TEST_DATABASE_URL = $isolatedUrl
         $databaseResult = Invoke-IsolatedProcess -FilePath "powershell.exe" -ArgumentList @(
             "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
             "-File", (Join-Path $PSScriptRoot "verify-databases.ps1")
         ) -WorkingDirectory $repoRoot
         Write-ProcessResult $databaseResult
         if ($databaseResult.ExitCode -ne 0) { throw "Database verification failed with exit code $($databaseResult.ExitCode)." }
+        Invoke-Stage "isolated test migrations" @("-m", "alembic", "upgrade", "head")
     }
 
     Invoke-Stage "pip check" @("-m", "pip", "check")
@@ -70,13 +91,21 @@ try {
 
     if ($Mode -eq "Full") {
         if ($SkipDatabase) { throw "Full mode cannot run database tests with -SkipDatabase. Use Quick for documentation preflight." }
-        $env:DATABASE_URL = "postgresql+psycopg://second_brain:change-me@127.0.0.1:5433/second_brain"
-        $env:TEST_DATABASE_URL = "postgresql+psycopg://second_brain:change-me@127.0.0.1:5433/second_brain_test"
+        $null = Invoke-IsolatedDatabase "verify"
         Write-Host "==> complete pytest suite"
         $pytestResult = Invoke-IsolatedProcess -FilePath $python -ArgumentList @("-m", "pytest", "--basetemp=$pytestBaseTemp") -WorkingDirectory $repoRoot
-        Write-ProcessResult $pytestResult
+        $runIdentity = Get-Content -LiteralPath $isolatedManifest -Raw | ConvertFrom-Json
+        $pytestOutput = $pytestResult.StandardOutput + [Environment]::NewLine + $pytestResult.StandardError
+        $pytestOutput = $pytestOutput.Replace($runIdentity.password, "[REDACTED]")
+        $pytestOutput = [regex]::Replace($pytestOutput, 'postgresql(?:\+psycopg)?://[^\s''"]+', '[REDACTED_URL]')
+        if ($pytestOutput.Contains($runIdentity.password) -or (Test-Path -LiteralPath $pytestEvidence)) {
+            throw "Refusing unsafe pytest evidence publication."
+        }
+        [System.IO.File]::WriteAllText($pytestEvidence, $pytestOutput, [System.Text.Encoding]::UTF8)
+        Write-Host "Complete sanitized pytest evidence: $pytestEvidence"
+        $pytestSummary = $pytestOutput -split '[\r\n]+' | Where-Object { $_ -match '^\s*[0-9,]+ (passed|failed)' } | Select-Object -Last 1
+        if ($pytestSummary) { Write-Host $pytestSummary }
         if ($pytestResult.ExitCode -ne 0) { throw "pytest failed with exit code $($pytestResult.ExitCode)." }
-        $pytestOutput = $pytestResult.StandardOutput + $pytestResult.StandardError
         if ($pytestOutput -match "\b[1-9][0-9]* skipped\b") { throw "pytest reported skipped tests; Full verification requires zero skips." }
         Invoke-Stage "Alembic current" @("-m", "alembic", "current")
         Invoke-Stage "Alembic heads" @("-m", "alembic", "heads")
@@ -110,6 +139,19 @@ try {
     $verificationFailure = $_
 } finally {
     Pop-Location
+    if ($isolatedStarted) {
+        try {
+            $cleanupResult = Invoke-IsolatedProcess -FilePath $python -ArgumentList @($isolatedHelper, "cleanup", $isolatedManifest) -WorkingDirectory $repoRoot
+            Write-ProcessResult $cleanupResult
+            if ($cleanupResult.ExitCode -ne 0) { throw "Isolated test PostgreSQL cleanup refused; evidence retained at $isolatedManifest" }
+        } catch {
+            if ($null -eq $verificationFailure) { $verificationFailure = $_ }
+            else { Write-Warning "Verification failed and exact isolated PostgreSQL cleanup also failed; evidence retained." }
+        }
+    }
+    Remove-Item Env:CP127_ISOLATED_MANIFEST -ErrorAction SilentlyContinue
+    Remove-Item Env:DATABASE_URL -ErrorAction SilentlyContinue
+    Remove-Item Env:TEST_DATABASE_URL -ErrorAction SilentlyContinue
     try {
         Assert-PytestTempPathSafe $pytestBaseTemp
         if (Test-Path -LiteralPath $pytestBaseTemp) {

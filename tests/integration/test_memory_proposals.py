@@ -16,40 +16,31 @@ from app.models import (
     SourceChunk,
     SourceDocument,
 )
-from tests.integration.conftest import run_verified_alembic
+from tests.integration.migration_schema_isolation import owned_migration_schema
 
 
 def test_proposal_migration_lifecycle(
     test_database_url: str, alembic_config: Config
 ) -> None:
-    run_verified_alembic(
-        test_database_url, alembic_config, "downgrade", "0007_source_documents"
-    )
-    try:
+    del alembic_config  # Private schema owns its own Alembic connection.
+    with owned_migration_schema(test_database_url) as owned:
+        connection = owned.connection
+        owned.migrate(test_database_url, "upgrade", "0007_source_documents")
         assert not {"memory_extraction_runs", "memory_proposals"} & set(
-            inspect(get_engine()).get_table_names()
+            inspect(connection).get_table_names(schema=owned.schema)
         )
-        run_verified_alembic(
-            test_database_url, alembic_config, "upgrade", "0008_memory_proposals"
+        owned.migrate(test_database_url, "upgrade", "0008_memory_proposals")
+        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == (
+            "0008_memory_proposals"
         )
-        with get_engine().connect() as connection:
-            assert (
-                connection.scalar(text("SELECT version_num FROM alembic_version"))
-                == "0008_memory_proposals"
-            )
-            assert (
-                connection.scalar(text("SELECT count(*) FROM memory_extraction_runs"))
-                == 0
-            )
-            assert connection.scalar(text("SELECT count(*) FROM memory_proposals")) == 0
-        run_verified_alembic(
-            test_database_url, alembic_config, "downgrade", "0007_source_documents"
+        assert (
+            connection.scalar(text("SELECT count(*) FROM memory_extraction_runs")) == 0
         )
-        tables = set(inspect(get_engine()).get_table_names())
+        assert connection.scalar(text("SELECT count(*) FROM memory_proposals")) == 0
+        owned.migrate(test_database_url, "downgrade", "0007_source_documents")
+        tables = set(inspect(connection).get_table_names(schema=owned.schema))
         assert "source_documents" in tables and "source_chunks" in tables
         assert not {"memory_extraction_runs", "memory_proposals"} & tables
-    finally:
-        run_verified_alembic(test_database_url, alembic_config, "upgrade", "head")
 
 
 def _persist_run_and_chunk() -> tuple[uuid.UUID, uuid.UUID]:

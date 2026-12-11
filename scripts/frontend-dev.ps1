@@ -1,6 +1,8 @@
 [CmdletBinding()]
 param(
-    [ValidateRange(1, 65535)][int]$Port = 5173
+    [ValidateRange(1, 65535)][int]$Port = 5173,
+    [ValidatePattern('^[0-9a-f]{32}$')][string]$LauncherNonce,
+    [ValidatePattern('^[0-9a-f]{64}$')][string]$LauncherFingerprint
 )
 
 $ErrorActionPreference = "Stop"

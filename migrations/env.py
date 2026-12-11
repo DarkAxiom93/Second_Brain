@@ -65,10 +65,12 @@ def run_migrations_online() -> None:
 
     supplied_connection = config.attributes.get("connection")
     if supplied_connection is not None:
+        version_table_schema = config.attributes.get("version_table_schema")
         context.configure(
             connection=supplied_connection,
             target_metadata=target_metadata,
             compare_type=True,
+            version_table_schema=version_table_schema,
         )
         with context.begin_transaction():
             context.run_migrations()

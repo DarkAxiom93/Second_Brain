@@ -125,6 +125,25 @@ Then open two additional PowerShell terminals at the repository root:
 
 Open <http://127.0.0.1:5173>. The complete safe setup, migration verification, backup, shutdown, troubleshooting, and recovery procedures are in the [local runbook](docs/LOCAL_V1_RUNBOOK.md).
 
+After setup and migration verification are already complete, the explicit Windows
+launcher can start and stop the local application without installing dependencies
+or running migrations:
+
+```powershell
+.\scripts\start-second-brain.ps1
+.\scripts\stop-second-brain.ps1
+```
+
+Use `-NoBrowser` on Start when no browser should be opened. If Docker Desktop is
+not already available, its startup remains an explicit opt-in with
+`-StartDockerDesktop`. Desktop shortcuts are never installed implicitly; preview
+and then explicitly install the current-user Start and Stop shortcuts with:
+
+```powershell
+.\scripts\install-desktop-shortcuts.ps1 -WhatIf
+.\scripts\install-desktop-shortcuts.ps1
+```
+
 To run one explicit bounded Automation scheduler tick:
 
 ```powershell

@@ -11,20 +11,20 @@ from sqlalchemy.orm import Session
 from app.db.session import get_engine
 from app.models import Source, SourceChunk, SourceDocument
 from tests.integration.conftest import (
-    run_verified_alembic,
     verify_connected_test_database,
 )
+from tests.integration.migration_schema_isolation import owned_migration_schema
 
 
 def test_source_document_migration_lifecycle_preserves_prior_schema(
     test_database_url: str, alembic_config: Config
 ) -> None:
-    run_verified_alembic(
-        test_database_url, alembic_config, "downgrade", "0006_memory_embeddings"
-    )
-    source_id = uuid.uuid4()
-    memory_id = uuid.uuid4()
-    with get_engine().begin() as connection:
+    del alembic_config  # Private schema owns its own Alembic connection.
+    with owned_migration_schema(test_database_url) as owned:
+        connection = owned.connection
+        owned.migrate(test_database_url, "upgrade", "0006_memory_embeddings")
+        source_id = uuid.uuid4()
+        memory_id = uuid.uuid4()
         connection.execute(
             text(
                 "INSERT INTO sources (id, source_type, name) "
@@ -36,66 +36,53 @@ def test_source_document_migration_lifecycle_preserves_prior_schema(
             text("INSERT INTO memories (id, content) VALUES (:id, 'prior lexical')"),
             {"id": memory_id},
         )
-    run_verified_alembic(
-        test_database_url, alembic_config, "upgrade", "0007_source_documents"
-    )
-    try:
-        with get_engine().connect() as connection:
-            assert connection.scalar(
-                text("SELECT version_num FROM alembic_version")
-            ) == ("0007_source_documents")
-            assert (
-                connection.scalar(
-                    text("SELECT count(*) FROM sources WHERE id=:id"), {"id": source_id}
-                )
-                == 1
-            )
-            assert (
-                connection.scalar(
-                    text("SELECT count(*) FROM memories WHERE id=:id"),
-                    {"id": memory_id},
-                )
-                == 1
-            )
-            assert connection.scalar(text("SELECT count(*) FROM source_documents")) == 0
-        run_verified_alembic(
-            test_database_url, alembic_config, "downgrade", "0006_memory_embeddings"
+        owned.migrate(test_database_url, "upgrade", "0007_source_documents")
+        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == (
+            "0007_source_documents"
         )
-        tables = set(inspect(get_engine()).get_table_names())
+        assert (
+            connection.scalar(
+                text("SELECT count(*) FROM sources WHERE id=:id"), {"id": source_id}
+            )
+            == 1
+        )
+        assert (
+            connection.scalar(
+                text("SELECT count(*) FROM memories WHERE id=:id"), {"id": memory_id}
+            )
+            == 1
+        )
+        assert connection.scalar(text("SELECT count(*) FROM source_documents")) == 0
+        owned.migrate(test_database_url, "downgrade", "0006_memory_embeddings")
+        tables = set(inspect(connection).get_table_names(schema=owned.schema))
         assert "source_documents" not in tables and "source_chunks" not in tables
-        with get_engine().connect() as connection:
+        for index_name in (
+            "ix_memories_search_vector",
+            "ix_memory_embeddings_embedding_hnsw",
+        ):
             assert (
                 connection.scalar(
                     text(
                         "SELECT count(*) FROM pg_indexes WHERE "
-                        "indexname='ix_memories_search_vector'"
-                    )
+                        "indexname=:name AND schemaname=:schema"
+                    ),
+                    {"name": index_name, "schema": owned.schema},
                 )
                 == 1
             )
-            assert (
-                connection.scalar(
-                    text(
-                        "SELECT count(*) FROM pg_indexes WHERE "
-                        "indexname='ix_memory_embeddings_embedding_hnsw'"
-                    )
+        assert (
+            connection.scalar(
+                text(
+                    "SELECT count(*) FROM pg_extension WHERE "
+                    "extname='vector' AND extversion='0.8.5'"
                 )
-                == 1
             )
-            assert (
-                connection.scalar(
-                    text(
-                        "SELECT count(*) FROM pg_extension WHERE "
-                        "extname='vector' AND extversion='0.8.5'"
-                    )
-                )
-                == 1
-            )
-    finally:
-        run_verified_alembic(test_database_url, alembic_config, "upgrade", "head")
-    assert {"source_documents", "source_chunks"} <= set(
-        inspect(get_engine()).get_table_names()
-    )
+            == 1
+        )
+        owned.migrate(test_database_url, "upgrade", "head")
+        assert {"source_documents", "source_chunks"} <= set(
+            inspect(connection).get_table_names(schema=owned.schema)
+        )
 
 
 def test_document_chunk_storage_constraints_ordering_and_cascades(

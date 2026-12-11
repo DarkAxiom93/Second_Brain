@@ -2,6 +2,7 @@
 
 import os
 from collections.abc import Generator
+from pathlib import Path
 
 import pytest
 from alembic import command
@@ -25,6 +26,13 @@ def validate_test_database_url(database_url: str) -> str:
             "TEST_DATABASE_URL must target the exact database 'second_brain_test'; "
             "development and unrecognized databases are refused"
         )
+    manifest = os.environ.get("CP127_ISOLATED_MANIFEST")
+    if manifest:
+        from scripts.isolated_test_db import url, verify
+
+        state = verify(Path(manifest))
+        if database_url != url(state) or os.environ.get("DATABASE_URL") != database_url:
+            raise pytest.UsageError("test database is not the owned isolated run")
     return database_url
 
 
@@ -141,18 +149,32 @@ def alembic_config() -> Config:
 @pytest.fixture(scope="session")
 def migrated_test_database(
     test_database_url: str,
-    alembic_config: Config,
 ) -> Generator[None, None, None]:
-    """Upgrade only the verified test database and leave it at head."""
+    """Require the shared test schema at head without migrating it."""
 
     previous_database_url = os.environ.get("DATABASE_URL")
     os.environ["DATABASE_URL"] = test_database_url
     get_settings.cache_clear()
-    run_verified_alembic(test_database_url, alembic_config, "upgrade", "head")
     try:
+        engine = create_engine(validate_test_database_url(test_database_url))
+        try:
+            with engine.connect() as connection:
+                if (
+                    connection.scalar(text("SELECT current_database()"))
+                    != TEST_DATABASE_NAME
+                ):
+                    raise pytest.UsageError("shared test database identity mismatch")
+                revision = connection.scalar(
+                    text("SELECT version_num FROM public.alembic_version")
+                )
+                if revision != "0018_extraction_reconciliation":
+                    raise pytest.UsageError(
+                        "shared test database is not at approved head"
+                    )
+        finally:
+            engine.dispose()
         yield
     finally:
-        run_verified_alembic(test_database_url, alembic_config, "upgrade", "head")
         get_settings.cache_clear()
         if previous_database_url is None:
             os.environ.pop("DATABASE_URL", None)

@@ -10,17 +10,17 @@ from sqlalchemy.orm import Session
 from app.db.session import get_engine
 from app.models import Memory
 from app.repositories.memories import list_memories
-from tests.integration.conftest import run_verified_alembic
+from tests.integration.migration_schema_isolation import owned_migration_schema
 
 
 def test_search_migration_lifecycle_preserves_rows(
     test_database_url: str, alembic_config: Config
 ) -> None:
-    run_verified_alembic(
-        test_database_url, alembic_config, "downgrade", "0004_memory_metadata"
-    )
-    memory_id = uuid.uuid4()
-    with get_engine().begin() as connection:
+    del alembic_config  # Private schema owns its own Alembic connection.
+    with owned_migration_schema(test_database_url) as owned:
+        connection = owned.connection
+        owned.migrate(test_database_url, "upgrade", "0004_memory_metadata")
+        memory_id = uuid.uuid4()
         connection.execute(
             text(
                 "INSERT INTO memories (id, content, title) "
@@ -28,17 +28,16 @@ def test_search_migration_lifecycle_preserves_rows(
             ),
             {"id": memory_id},
         )
-    run_verified_alembic(
-        test_database_url, alembic_config, "upgrade", "0005_memory_search"
-    )
-    inspector = inspect(get_engine())
-    assert "search_vector" in {
-        column["name"] for column in inspector.get_columns("memories")
-    }
-    assert "ix_memories_search_vector" in {
-        index["name"] for index in inspector.get_indexes("memories")
-    }
-    with get_engine().connect() as connection:
+        owned.migrate(test_database_url, "upgrade", "0005_memory_search")
+        inspector = inspect(connection)
+        assert "search_vector" in {
+            column["name"]
+            for column in inspector.get_columns("memories", schema=owned.schema)
+        }
+        assert "ix_memories_search_vector" in {
+            index["name"]
+            for index in inspector.get_indexes("memories", schema=owned.schema)
+        }
         assert connection.scalar(
             text("SELECT search_vector IS NOT NULL FROM memories WHERE id=:id"),
             {"id": memory_id},
@@ -49,21 +48,18 @@ def test_search_migration_lifecycle_preserves_rows(
             )
             == 1
         )
-    run_verified_alembic(
-        test_database_url, alembic_config, "downgrade", "0004_memory_metadata"
-    )
-    inspector = inspect(get_engine())
-    assert "search_vector" not in {
-        column["name"] for column in inspector.get_columns("memories")
-    }
-    with get_engine().connect() as connection:
+        owned.migrate(test_database_url, "downgrade", "0004_memory_metadata")
+        inspector = inspect(connection)
+        assert "search_vector" not in {
+            column["name"]
+            for column in inspector.get_columns("memories", schema=owned.schema)
+        }
         assert (
             connection.scalar(
                 text("SELECT count(*) FROM memories WHERE id=:id"), {"id": memory_id}
             )
             == 1
         )
-    run_verified_alembic(test_database_url, alembic_config, "upgrade", "head")
 
 
 def test_search_fields_syntax_ranking_filters_pagination_and_updates(

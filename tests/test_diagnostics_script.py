@@ -74,8 +74,9 @@ def test_healthy_test_database_execution_and_optional_json(
 ) -> None:
     output = tmp_path / "diagnostics.json"
     env = os.environ.copy()
-    env["TEST_DATABASE_URL"] = (
-        "postgresql+psycopg://second_brain:change-me@127.0.0.1:5433/second_brain_test"
+    env["TEST_DATABASE_URL"] = os.environ.get(
+        "TEST_DATABASE_URL",
+        "postgresql+psycopg://second_brain:change-me@127.0.0.1:5433/second_brain_test",
     )
     result = _powershell(
         "-UseTestDatabase",

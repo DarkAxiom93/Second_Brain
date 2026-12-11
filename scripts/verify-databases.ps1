@@ -6,6 +6,19 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 $python = Join-Path $repoRoot ".venv\Scripts\python.exe"
 if (-not (Test-Path -LiteralPath $python)) { throw "Project Python was not found at .venv\Scripts\python.exe." }
 
+if ($env:CP127_ISOLATED_MANIFEST) {
+    $helper = Join-Path $PSScriptRoot "isolated_test_db.py"
+    & $python $helper verify $env:CP127_ISOLATED_MANIFEST
+    if ($LASTEXITCODE -ne 0) { throw "Isolated test database identity verification failed." }
+    $expectedUrl = & $python $helper url $env:CP127_ISOLATED_MANIFEST
+    if ($LASTEXITCODE -ne 0 -or
+        $env:DATABASE_URL -cne $expectedUrl -or
+        $env:TEST_DATABASE_URL -cne $expectedUrl) {
+        throw "Verification database URLs do not match the isolated run."
+    }
+    return
+}
+
 $env:DATABASE_URL = "postgresql+psycopg://second_brain:change-me@127.0.0.1:5433/second_brain"
 $env:TEST_DATABASE_URL = "postgresql+psycopg://second_brain:change-me@127.0.0.1:5433/second_brain_test"
 $code = @'

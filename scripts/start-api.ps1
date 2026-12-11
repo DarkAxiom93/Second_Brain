@@ -3,7 +3,9 @@ param(
     [string]$HostAddress = "127.0.0.1",
     [ValidateRange(1, 65535)][int]$Port = 8000,
     [switch]$Reload,
-    [string]$DatabaseUrl = "postgresql+psycopg://second_brain:change-me@127.0.0.1:5433/second_brain"
+    [string]$DatabaseUrl = "postgresql+psycopg://second_brain:change-me@127.0.0.1:5433/second_brain",
+    [ValidatePattern('^[0-9a-f]{32}$')][string]$LauncherNonce,
+    [ValidatePattern('^[0-9a-f]{64}$')][string]$LauncherFingerprint
 )
 
 $ErrorActionPreference = "Stop"

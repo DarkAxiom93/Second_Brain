@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import os
 import subprocess
 import uuid
 import zipfile
@@ -732,11 +734,19 @@ def test_cap15_protected_postgresql_backup_restores_capture_exactly(
 
     backup = tmp_path / "cp121-postgresql.dump"
     container_backup = f"/tmp/cp121-{uuid.uuid4()}.dump"
-    compose = ["docker", "compose", "--env-file", ".env.example"]
+    from scripts.isolated_test_db import verify as verify_isolated_run
+
+    manifest = os.environ.get("CP127_ISOLATED_MANIFEST")
+    if not manifest:
+        pytest.fail("backup restore requires an exact isolated test container")
+    isolated = verify_isolated_run(Path(manifest))
+    container_id = str(isolated["container_id"])
+    role = str(isolated["role"])
 
     def run(*arguments: str) -> subprocess.CompletedProcess[str]:
+        verify_isolated_run(Path(manifest))
         return subprocess.run(
-            [*compose, *arguments],
+            ["docker", *arguments],
             check=True,
             capture_output=True,
             text=True,
@@ -745,36 +755,43 @@ def test_cap15_protected_postgresql_backup_restores_capture_exactly(
     def assert_exclusive_cli_target() -> None:
         target = run(
             "exec",
-            "-T",
-            "db",
+            container_id,
             "psql",
             "-U",
-            "second_brain",
+            role,
             "-d",
             "second_brain_test",
             "-Atqc",
-            "SELECT current_database() || '|' || count(*) FROM pg_stat_activity "
-            "WHERE datname = current_database() AND pid <> pg_backend_pid()",
+            "SELECT json_build_object('database', current_database(), "
+            "'other_sessions', COALESCE(json_agg(json_build_object("
+            "'pid', pid, 'application_name', "
+            "left(regexp_replace(application_name, '[^A-Za-z0-9_.-]', '?', 'g'), 64), "
+            "'state', state, 'backend_start', backend_start, "
+            "'client_addr', client_addr, 'client_port', client_port, "
+            "'backend_type', backend_type) ORDER BY pid), '[]'::json)) "
+            "FROM pg_stat_activity WHERE datname = current_database() "
+            "AND pid <> pg_backend_pid()",
         )
-        assert target.stdout.strip() == "second_brain_test|0"
+        identity = json.loads(target.stdout)
+        assert identity["database"] == "second_brain_test"
+        assert identity["other_sessions"] == [], identity["other_sessions"]
 
     try:
         get_engine().dispose()
         assert_exclusive_cli_target()
         run(
             "exec",
-            "-T",
-            "db",
+            container_id,
             "pg_dump",
             "-U",
-            "second_brain",
+            role,
             "-d",
             "second_brain_test",
             "-Fc",
             "-f",
             container_backup,
         )
-        inventory = run("exec", "-T", "db", "pg_restore", "--list", container_backup)
+        inventory = run("exec", container_id, "pg_restore", "--list", container_backup)
         for relation in (
             "capture_items",
             "sources",
@@ -782,7 +799,7 @@ def test_cap15_protected_postgresql_backup_restores_capture_exactly(
             "source_chunks",
         ):
             assert f"TABLE DATA public {relation}" in inventory.stdout
-        run("cp", f"db:{container_backup}", str(backup))
+        run("cp", f"{container_id}:{container_backup}", str(backup))
         assert backup.is_file() and backup.stat().st_size > 0
 
         verify_connected_test_database(test_database_url)
@@ -803,7 +820,7 @@ def test_cap15_protected_postgresql_backup_restores_capture_exactly(
         verify_connected_test_database(test_database_url)
         assert _snapshot_rows(sentinel_rows) == sentinel_snapshot
         get_engine().dispose()
-        inventory = run("exec", "-T", "db", "pg_restore", "--list", container_backup)
+        inventory = run("exec", container_id, "pg_restore", "--list", container_backup)
         for relation in (
             "capture_items",
             "sources",
@@ -814,11 +831,10 @@ def test_cap15_protected_postgresql_backup_restores_capture_exactly(
         assert_exclusive_cli_target()
         run(
             "exec",
-            "-T",
-            "db",
+            container_id,
             "pg_restore",
             "-U",
-            "second_brain",
+            role,
             "-d",
             "second_brain_test",
             "--clean",
@@ -900,8 +916,9 @@ def test_cap15_protected_postgresql_backup_restores_capture_exactly(
                 == 1
             )
     finally:
+        verify_isolated_run(Path(manifest))
         subprocess.run(
-            [*compose, "exec", "-T", "db", "rm", "-f", container_backup],
+            ["docker", "exec", container_id, "rm", "-f", container_backup],
             check=False,
             capture_output=True,
             text=True,
