@@ -9,6 +9,11 @@ $desktop = [Environment]::GetFolderPath([Environment+SpecialFolder]::DesktopDire
 if(-not $desktop -or -not(Test-Path -LiteralPath $desktop)){throw 'The current user Desktop known folder is unavailable.'}
 $desktop=(Get-Item -LiteralPath $desktop -Force -ErrorAction Stop).FullName
 $shell=New-Object -ComObject WScript.Shell
+function Test-ShortcutIdentity($Shortcut,[string]$Target,[string]$Arguments,[string]$WorkingDirectory){
+    return ([string]$Shortcut.TargetPath).Equals($Target,[StringComparison]::OrdinalIgnoreCase) -and
+        [string]$Shortcut.Arguments -ceq $Arguments -and
+        ([string]$Shortcut.WorkingDirectory).Equals($WorkingDirectory,[StringComparison]::OrdinalIgnoreCase)
+}
 $entries=@(
     [pscustomobject]@{Name='Second Brain - Start.lnk';Script=(Join-Path $PSScriptRoot 'start-second-brain.ps1')},
     [pscustomobject]@{Name='Second Brain - Stop.lnk';Script=(Join-Path $PSScriptRoot 'stop-second-brain.ps1')}
@@ -25,7 +30,7 @@ foreach($entry in $entries){
         $item=Get-Item -LiteralPath $entry.Path -Force -ErrorAction Stop
         if($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0){throw "Refusing to replace unrelated shortcut: $($entry.Name)"}
         $existing=$shell.CreateShortcut($entry.Path)
-        if($existing.TargetPath -cne $powerShell -or $existing.Arguments -cne $entry.Arguments -or $existing.WorkingDirectory -cne $context.Repository){throw "Refusing to replace unrelated shortcut: $($entry.Name)"}
+        if(-not(Test-ShortcutIdentity $existing $powerShell $entry.Arguments $context.Repository)){throw "Refusing to replace unrelated shortcut: $($entry.Name)"}
         $entry.ExistingHash=(Get-FileHash -LiteralPath $entry.Path -Algorithm SHA256).Hash
     }
 }
@@ -38,12 +43,12 @@ foreach($entry in $entries){
     try{
         $shortcut=$shell.CreateShortcut($temp);$shortcut.TargetPath=$powerShell;$shortcut.Arguments=$entry.Arguments;$shortcut.WorkingDirectory=$context.Repository;$shortcut.Description=$entry.Name;$shortcut.Save()
         $check=$shell.CreateShortcut($temp)
-        if($check.TargetPath -cne $powerShell -or $check.Arguments -cne $entry.Arguments -or $check.WorkingDirectory -cne $context.Repository){throw 'Shortcut validation failed.'}
+        if(-not(Test-ShortcutIdentity $check $powerShell $entry.Arguments $context.Repository)){throw 'Shortcut validation failed.'}
         if($null -ne $entry.ExistingHash){
             if(-not(Test-Path -LiteralPath $entry.Path) -or (Get-FileHash -LiteralPath $entry.Path -Algorithm SHA256).Hash -cne $entry.ExistingHash){throw "Shortcut changed after validation; replacement refused: $($entry.Name)"}
             [IO.File]::Replace($temp,$entry.Path,$backup,$true)
             $published=$shell.CreateShortcut($entry.Path)
-            if($published.TargetPath -cne $powerShell -or $published.Arguments -cne $entry.Arguments -or $published.WorkingDirectory -cne $context.Repository){
+            if(-not(Test-ShortcutIdentity $published $powerShell $entry.Arguments $context.Repository)){
                 [IO.File]::Replace($backup,$entry.Path,$failed,$true)
                 throw 'Published shortcut validation failed; the prior shortcut was restored.'
             }
