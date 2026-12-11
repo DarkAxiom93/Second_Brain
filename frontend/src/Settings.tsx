@@ -16,6 +16,7 @@ import {
 } from "./api/client";
 import { ConnectorAccounts } from "./ConnectorAccounts";
 import { CalendarAccounts } from "./CalendarAccounts";
+import { LanguagePreference } from "./i18n/LanguagePreference";
 import { PageHeader } from "./Workspace";
 
 type LoadState = "loading" | "ready" | "error";
@@ -140,7 +141,7 @@ export function Settings({ dark = document.documentElement.dataset.theme === "da
   return <>
     <PageHeader eyebrow="Local operations" title="Settings" description="Read-only health, diagnostics, and maintenance guidance for this workspace." actions={<button type="button" onClick={refresh} disabled={active}>{active ? "Refreshing…" : "Refresh"}</button>} />
     <nav className="settings-category-nav" aria-label="Settings categories"><a href="#appearance-settings">Appearance</a><a href="#ai-settings">AI providers</a><a href="#connection-settings">Connections</a><a href="#data-settings">Data management</a><a href="#health-settings">System health</a><a href="#advanced-settings">Advanced</a></nav>
-    <details id="appearance-settings" className="settings-category"><summary><strong>Appearance</strong><span>Theme and visual preferences</span></summary><section className="panel"><h2>Color theme</h2><p>The selected theme applies to this browser session.</p>{onToggleTheme ? <button type="button" onClick={onToggleTheme}>Switch appearance to {dark ? "light" : "dark"}</button> : <p>Use the theme control in the application sidebar.</p>}</section></details>
+    <details id="appearance-settings" className="settings-category"><summary><strong>Appearance</strong><span>Theme and visual preferences</span></summary><section className="panel"><h2>Color theme</h2><p>The selected theme applies to this browser session.</p>{onToggleTheme ? <button type="button" onClick={onToggleTheme}>Switch appearance to {dark ? "light" : "dark"}</button> : <p>Use the theme control in the application sidebar.</p>}</section><LanguagePreference /></details>
     <details id="ai-settings" className="settings-category"><summary><strong>AI provider configuration</strong><span>Availability and derived-data coverage</span></summary><section className="panel"><h2>Provider configuration</h2><p>Provider credentials are configured outside the browser. This page never accepts, stores, verifies, or sends provider credentials, and it does not run provider checks automatically.</p><p>Search, answers, proposal generation, and agent runs retain their existing explicit verification and execution paths.</p></section>
     <section className="panel" aria-labelledby="embedding-heading"><details className="settings-disclosure"><summary><span id="embedding-heading">Embedding coverage</span><small>Derived-data coverage</small></summary>
       {maintenanceState === "loading" && <p>Loading embedding coverage…</p>}

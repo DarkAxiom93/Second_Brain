@@ -552,6 +552,50 @@ def test_orphaned_exact_descendant_is_stopped_and_unrelated_process_survives(
     assert result.returncode == 0, (result.stdout, result.stderr)
 
 
+def test_descendant_enumeration_ignores_older_stale_parent_edge_and_keeps_valid_ancestry() -> (
+    None
+):
+    command = (
+        f"Import-Module {ps_literal(MODULE)} -Force;"
+        "$relationships=@("
+        "[pscustomobject]@{ProcessId=20;ParentProcessId=10},"
+        "[pscustomobject]@{ProcessId=30;ParentProcessId=20},"
+        "[pscustomobject]@{ProcessId=40;ParentProcessId=10},"
+        "[pscustomobject]@{ProcessId=50;ParentProcessId=40});"
+        "$identities=@{"
+        "20=[pscustomobject]@{pid=20;parent_pid=10;creation_utc='2026-01-01T00:00:01Z';executable='valid-child.exe'};"
+        "30=[pscustomobject]@{pid=30;parent_pid=20;creation_utc='2026-01-01T00:00:02Z';executable='valid-grandchild.exe'};"
+        "40=[pscustomobject]@{pid=40;parent_pid=10;creation_utc='2025-12-31T23:59:59Z';executable='stale-reused.exe'};"
+        "50=[pscustomobject]@{pid=50;parent_pid=40;creation_utc='2026-01-01T00:00:03Z';executable='not-traversed.exe'}};"
+        "$resolver={param($id)$identities[[int]$id]};"
+        "$result=@(Get-DescendantProcessIds 10 '2026-01-01T00:00:00Z' $relationships $resolver);"
+        "if($result.Count-ne 2 -or $result[0]-ne 20 -or $result[1]-ne 30){exit 90}"
+    )
+    assert invoke(command).returncode == 0
+
+
+def test_descendant_enumeration_refuses_pid_reuse_identity_change() -> None:
+    command = (
+        f"Import-Module {ps_literal(MODULE)} -Force;"
+        "$relationships=@([pscustomobject]@{ProcessId=20;ParentProcessId=10});"
+        "$resolver={param($id)[pscustomobject]@{pid=20;parent_pid=99;creation_utc='2026-01-01T00:00:01Z';executable='reused.exe'}};"
+        "try{Get-DescendantProcessIds 10 '2026-01-01T00:00:00Z' $relationships $resolver;exit 91}"
+        "catch{if($_.Exception.Message-notmatch 'identity is ambiguous'){exit 92};exit 0}"
+    )
+    assert invoke(command).returncode == 0
+
+
+def test_descendant_enumeration_refuses_ambiguous_process_identity() -> None:
+    command = (
+        f"Import-Module {ps_literal(MODULE)} -Force;"
+        "$relationships=@([pscustomobject]@{ProcessId=20;ParentProcessId=10});"
+        "$resolver={param($id)[pscustomobject]@{pid=20;parent_pid=10;creation_utc='not-a-time';executable=''}};"
+        "try{Get-DescendantProcessIds 10 '2026-01-01T00:00:00Z' $relationships $resolver;exit 93}"
+        "catch{if($_.Exception.Message-notmatch 'identity is ambiguous'){exit 94};exit 0}"
+    )
+    assert invoke(command).returncode == 0
+
+
 def test_database_identity_is_parsed_live_and_loopback_only() -> None:
     text = MODULE.read_text(encoding="utf-8")
     assert 'parsed.host == "127.0.0.1"' in text

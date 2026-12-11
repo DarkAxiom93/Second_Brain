@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 import shutil
 import socket
 import subprocess
@@ -38,6 +39,7 @@ def controlled_launcher(
     repo = fake_repo(tmp_path)
     scripts = repo / "scripts"
     browser_marker = tmp_path / "browser-ready.marker"
+    environment = os.environ.copy()
     overrides = (
         "\nfunction Assert-Prerequisites($Context) {}\n"
         "function Assert-DatabaseIdentity($Context) {}\n"
@@ -67,9 +69,22 @@ def controlled_launcher(
     shutil.copy2(START, scripts / START.name)
     shutil.copy2(STOP, scripts / STOP.name)
     server = tmp_path / "controlled-http.py"
+    cleanup_sentinel = tmp_path / "controlled-owner.token"
+    cleanup_token = secrets.token_hex(32)
+    cleanup_sentinel.write_text(cleanup_token, encoding="ascii")
+    environment["SECOND_BRAIN_TEST_CLEANUP_SENTINEL"] = str(cleanup_sentinel)
+    environment["SECOND_BRAIN_TEST_CLEANUP_TOKEN"] = cleanup_token
     server.write_text(
-        """import http.server, sys
+        """import http.server, os, pathlib, sys, threading, time
 port=int(sys.argv[1]); role=sys.argv[2]
+sentinel=pathlib.Path(sys.argv[3]); token=sys.argv[4]
+def watch_owner():
+ while True:
+  try:
+   if sentinel.read_text(encoding='ascii') != token: os._exit(0)
+  except OSError: os._exit(0)
+  time.sleep(0.1)
+threading.Thread(target=watch_owner,daemon=True).start()
 class H(http.server.BaseHTTPRequestHandler):
  def do_GET(self):
   if role=='api' and self.path=='/ready':
@@ -96,7 +111,8 @@ http.server.ThreadingHTTPServer(('127.0.0.1',port),H).serve_forever()
     ):
         (scripts / filename).write_text(
             "param([string]$LauncherNonce,[string]$LauncherFingerprint)\n"
-            f"& {ps_literal(python)} {ps_literal(server)} {port} {role}\n",
+            f"& {ps_literal(python)} {ps_literal(server)} {port} {role} "
+            f"{ps_literal(cleanup_sentinel)} {cleanup_token}\n",
             encoding="utf-8",
         )
     binary = tmp_path / "bin"
@@ -105,13 +121,89 @@ http.server.ThreadingHTTPServer(('127.0.0.1',port),H).serve_forever()
         '@echo off\r\nif /I "%1"=="info" exit /b 0\r\nexit /b 1\r\n',
         encoding="utf-8",
     )
-    environment = os.environ.copy()
     environment["PATH"] = str(binary) + os.pathsep + environment["PATH"]
     return repo, environment, browser_marker
 
 
+def release_controlled_launcher(environment: dict[str, str]) -> None:
+    """Signal only servers bound to this fixture's pre-created owner token."""
+
+    sentinel = Path(environment["SECOND_BRAIN_TEST_CLEANUP_SENTINEL"])
+    token = environment["SECOND_BRAIN_TEST_CLEANUP_TOKEN"]
+    if sentinel.read_text(encoding="ascii") != token:
+        raise AssertionError("controlled launcher cleanup identity changed")
+    sentinel.unlink()
+
+
 def run_launcher(path: Path, environment: dict[str, str], *args: str):
     return run_powershell(["-File", str(path), *args], env=environment)
+
+
+def test_controlled_cleanup_requires_exact_precreated_owner_token(
+    tmp_path: Path,
+) -> None:
+    sentinel = tmp_path / "controlled-owner.token"
+    sentinel.write_text("expected", encoding="ascii")
+    environment = {
+        "SECOND_BRAIN_TEST_CLEANUP_SENTINEL": str(sentinel),
+        "SECOND_BRAIN_TEST_CLEANUP_TOKEN": "substituted",
+    }
+    try:
+        release_controlled_launcher(environment)
+    except AssertionError as error:
+        assert str(error) == "controlled launcher cleanup identity changed"
+    else:
+        raise AssertionError("substituted cleanup identity was accepted")
+    assert sentinel.read_text(encoding="ascii") == "expected"
+
+
+def test_interrupted_fixture_cleanup_signals_only_exact_owned_process(
+    tmp_path: Path,
+) -> None:
+    sentinel = tmp_path / "controlled-owner.token"
+    token = secrets.token_hex(32)
+    sentinel.write_text(token, encoding="ascii")
+    environment = {
+        "SECOND_BRAIN_TEST_CLEANUP_SENTINEL": str(sentinel),
+        "SECOND_BRAIN_TEST_CLEANUP_TOKEN": token,
+    }
+    watcher = subprocess.Popen(
+        [
+            str(Path(__file__).parents[1] / ".venv" / "Scripts" / "python.exe"),
+            "-c",
+            (
+                "import os,pathlib,sys,time; p=pathlib.Path(sys.argv[1]);"
+                "t=sys.argv[2];"
+                "\nwhile True:"
+                "\n try: current=p.read_text(encoding='ascii')"
+                "\n except OSError: os._exit(0)"
+                "\n if current != t: os._exit(0)"
+                "\n time.sleep(0.05)"
+            ),
+            str(sentinel),
+            token,
+        ],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    unrelated = subprocess.Popen(
+        ["powershell.exe", "-NoProfile", "-Command", "Start-Sleep -Seconds 30"],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        assert watcher.poll() is None
+        release_controlled_launcher(environment)
+        watcher.wait(timeout=5)
+        assert unrelated.poll() is None
+    finally:
+        if watcher.poll() is None:
+            watcher.terminate()
+            watcher.wait(timeout=5)
+        unrelated.terminate()
+        unrelated.wait(timeout=5)
 
 
 def test_controlled_start_duplicate_stale_stop_and_restart(tmp_path: Path) -> None:
@@ -173,6 +265,7 @@ def test_controlled_start_duplicate_stale_stop_and_restart(tmp_path: Path) -> No
         repeated_stop = run_launcher(scripts / STOP.name, environment)
         assert repeated_stop.returncode == 0, repeated_stop.stderr
     finally:
+        release_controlled_launcher(environment)
         unrelated.terminate()
         unrelated.wait(timeout=5)
 
@@ -200,6 +293,7 @@ def test_controlled_partial_startup_rolls_back_only_owned_children(
         assert len(list(runtime.glob("*.status.log"))) == 2
         assert unrelated.poll() is None
     finally:
+        release_controlled_launcher(environment)
         unrelated.terminate()
         unrelated.wait(timeout=5)
 
@@ -209,7 +303,14 @@ def test_controlled_healthy_unowned_responder_is_preserved(tmp_path: Path) -> No
     server = tmp_path / "controlled-http.py"
     python = Path(__file__).parents[1] / ".venv" / "Scripts" / "python.exe"
     unrelated = subprocess.Popen(
-        [str(python), str(server), "8000", "api"],
+        [
+            str(python),
+            str(server),
+            "8000",
+            "api",
+            environment["SECOND_BRAIN_TEST_CLEANUP_SENTINEL"],
+            environment["SECOND_BRAIN_TEST_CLEANUP_TOKEN"],
+        ],
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -234,6 +335,7 @@ def test_controlled_healthy_unowned_responder_is_preserved(tmp_path: Path) -> No
             for item in startup["services"]
         )
     finally:
+        release_controlled_launcher(environment)
         unrelated.terminate()
         unrelated.wait(timeout=5)
 

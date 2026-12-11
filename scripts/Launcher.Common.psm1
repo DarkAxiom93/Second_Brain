@@ -163,15 +163,31 @@ function Get-ProcessEvidence([int]$ProcessId, [string]$Role, [string]$Nonce, [st
     }
 }
 
-function Get-DescendantProcessIds([int]$RootProcessId) {
-    $all = @(Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId)
+function Get-DescendantProcessIds([int]$RootProcessId, [string]$RootCreationUtc, $Relationships=$null, [scriptblock]$IdentityResolver=$null) {
+    $rootCreated=[DateTime]::MinValue
+    if(-not[DateTime]::TryParse($RootCreationUtc,[ref]$rootCreated)){throw 'Root process creation identity is invalid.'}
+    if($null -eq $Relationships){$Relationships=@(Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId)}
+    if($null -eq $IdentityResolver){$IdentityResolver={param([int]$CandidateId)
+        try{
+            $candidateCim=Get-CimInstance Win32_Process -Filter ('ProcessId='+$CandidateId) -ErrorAction Stop
+            $candidateProcess=Get-Process -Id $CandidateId -ErrorAction Stop
+            return [pscustomobject]@{pid=$CandidateId;parent_pid=[int]$candidateCim.ParentProcessId;creation_utc=$candidateProcess.StartTime.ToUniversalTime().ToString('o');executable=[string]$candidateCim.ExecutablePath}
+        }catch{if(Get-Process -Id $CandidateId -ErrorAction SilentlyContinue){throw 'Descendant process identity is ambiguous.'};return $null}
+    }}
     $found = New-Object System.Collections.Generic.List[int]
+    $queued = @{$RootProcessId=$rootCreated}
     $queue = New-Object System.Collections.Generic.Queue[int]; $queue.Enqueue($RootProcessId)
     while ($queue.Count -gt 0) {
         $parent = $queue.Dequeue()
-        foreach ($child in @($all | Where-Object { $_.ParentProcessId -eq $parent })) {
+        foreach ($child in @($Relationships | Where-Object { $_.ParentProcessId -eq $parent })) {
             $childId = [int]$child.ProcessId
-            if (-not $found.Contains($childId)) { $found.Add($childId); $queue.Enqueue($childId) }
+            if($childId -le 0 -or $childId -eq $RootProcessId -or $found.Contains($childId)){throw 'Descendant process relationships are ambiguous.'}
+            $identity=& $IdentityResolver $childId
+            if($null -eq $identity){continue}
+            $required=@('pid','parent_pid','creation_utc','executable');if(-not(Test-ObjectProperties $identity $required) -or [int]$identity.pid -ne $childId -or [int]$identity.parent_pid -ne $parent -or [string]::IsNullOrWhiteSpace([string]$identity.executable)){throw 'Descendant process identity is ambiguous.'}
+            $childCreated=[DateTime]::MinValue;if(-not[DateTime]::TryParse([string]$identity.creation_utc,[ref]$childCreated)){throw 'Descendant process identity is ambiguous.'}
+            if($childCreated -lt [DateTime]$queued[$parent]){continue}
+            $found.Add($childId);$queued[$childId]=$childCreated;$queue.Enqueue($childId)
         }
     }
     return @($found)
@@ -202,7 +218,7 @@ function Test-ProcessEvidence($Context, $Evidence, [switch]$RequirePort) {
         if ($scriptPath -cne [string]$Evidence.script) { return $false }
         if($cim.CommandLine.IndexOf([string]$Evidence.nonce,[StringComparison]::OrdinalIgnoreCase) -lt 0 -or $cim.CommandLine.IndexOf([string]$Evidence.repository_fingerprint,[StringComparison]::OrdinalIgnoreCase) -lt 0 -or $cim.CommandLine.IndexOf([string]$Evidence.script,[StringComparison]::OrdinalIgnoreCase) -lt 0){return $false}
         if ($RequirePort) {
-            $tree = @([int]$Evidence.pid) + @(Get-DescendantProcessIds ([int]$Evidence.pid))
+            $tree = @([int]$Evidence.pid) + @(Get-DescendantProcessIds ([int]$Evidence.pid) ([string]$Evidence.creation_utc))
             $listener=Get-ExclusiveLoopbackListener ([int]$Evidence.port)
             if($null -eq $listener -or $tree -notcontains [int]$listener.OwningProcess){return $false}
         }
@@ -447,7 +463,7 @@ function Test-StartupSupersededByManifest($Context,$Startup,$Manifest) {
 function Get-VerifiedProcessTreeEvidence($Context,$Evidence,[switch]$CurrentLaunch) {
     if($CurrentLaunch){$valid=(Test-ProcessEvidence $Context $Evidence) -and $Evidence.parent_pid -eq $PID}else{$valid=(Test-ProcessEvidence $Context $Evidence -RequirePort) -and (Test-RoleProbe $Evidence.role)}
     if(-not $valid){throw 'Process tree ownership is ambiguous.'}
-    $ids=@([int]$Evidence.pid)+@(Get-DescendantProcessIds ([int]$Evidence.pid));$nodes=@();$byId=@{}
+    $ids=@([int]$Evidence.pid)+@(Get-DescendantProcessIds ([int]$Evidence.pid) ([string]$Evidence.creation_utc));$nodes=@();$byId=@{}
     foreach($processId in $ids){
         $cim=Get-CimInstance Win32_Process -Filter ('ProcessId='+$processId) -ErrorAction Stop;$process=Get-Process -Id $processId -ErrorAction Stop
         $node=[pscustomobject]@{pid=[int]$processId;parent_pid=[int]$cim.ParentProcessId;creation_utc=$process.StartTime.ToUniversalTime().ToString('o');executable=[string]$cim.ExecutablePath}
@@ -478,7 +494,7 @@ function Stop-VerifiedProcessTree($Context, $Evidence, [int]$GraceSeconds=5, [sw
     else{$verified=(Test-ProcessEvidence $Context $Evidence -RequirePort) -and (Test-RoleProbe $Evidence.role)}
     if (-not $verified) { throw 'Process ownership is ambiguous; no process was stopped.' }
     $descendants=@()
-    foreach($processId in @(Get-DescendantProcessIds ([int]$Evidence.pid))){
+    foreach($processId in @(Get-DescendantProcessIds ([int]$Evidence.pid) ([string]$Evidence.creation_utc))){
         try{
             $cim=Get-CimInstance Win32_Process -Filter ('ProcessId='+[int]$processId) -ErrorAction Stop
             $executable=[string]$cim.ExecutablePath
