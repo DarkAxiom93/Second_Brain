@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ExtractionPanel } from "./ExtractionPanel";
+import { setLanguage } from "./i18n";
 
 const sourceId = "11111111-1111-4111-8111-111111111111";
 const documentId = "22222222-2222-4222-8222-222222222222";
@@ -18,9 +19,22 @@ function view(search = "") { return render(<MemoryRouter initialEntries={[`/sour
 function scopedView(scope: { kind: "unassigned" } | { kind: "project"; projectId: string }) { return render(<MemoryRouter><Routes><Route path="*" element={<ExtractionPanel sourceId={sourceId} scope={scope} />} /><Route path="/proposals" element={<p>Proposal review destination</p>} /></Routes></MemoryRouter>); }
 
 beforeEach(() => { sessionStorage.clear(); vi.stubGlobal("confirm", vi.fn(() => true)); vi.stubGlobal("crypto", { randomUUID: vi.fn(() => operationId) }); });
-afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); sessionStorage.clear(); });
+afterEach(async () => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); sessionStorage.clear(); await setLanguage("en"); localStorage.clear(); });
 
 describe("CP126-B extraction reliability", () => {
+  it("localizes Hebrew controls and announcements while isolating provider identities", async () => {
+    await setLanguage("he");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response(config)));
+    view();
+
+    expect(await screen.findByRole("heading", { name: "יצירת הצעות" })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("המסמך מוכן לחילוץ");
+    expect(screen.getByText("openai")).toHaveAttribute("dir", "ltr");
+    expect(screen.getByText("test-model")).toHaveAttribute("dir", "ltr");
+    expect(screen.getByRole("button", { name: "יצירת הצעות" })).toBeEnabled();
+    expect(screen.getByText("מוכן")).toBeInTheDocument();
+  });
+
   it("V18-01 waits beyond five seconds, creates caller identity first, and refreshes the exact proposal run", async () => {
     vi.useFakeTimers(); let finish!: (value: Response) => void;
     const fetchMock = vi.fn((url: string) => url.endsWith("/extraction-configuration") ? Promise.resolve(response(config)) : new Promise<Response>(resolve => { finish = resolve; }));

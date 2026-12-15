@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Settings } from "./Settings";
+import { setLanguage } from "./i18n";
 
 const response = (body: unknown, ok = true) => ({ ok, status: ok ? 200 : 503, json: vi.fn().mockResolvedValue(body) }) as unknown as Response;
 const diagnostics = (status: "passed" | "warning" | "failed" = "passed") => ({
@@ -42,9 +43,21 @@ function successfulFetch(status: "passed" | "warning" | "failed" = "passed", mis
     .mockResolvedValueOnce(response(maintenance(missing)));
 }
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(async () => { cleanup(); vi.unstubAllGlobals(); await setLanguage("en"); window.localStorage.clear(); });
 
 describe("settings operations dashboard", () => {
+  it("localizes the composed settings surface in Hebrew while isolating protected values", async () => {
+    await setLanguage("he");
+    vi.stubGlobal("fetch", successfulFetch());
+    render(<Settings />);
+
+    expect(document.documentElement).toHaveAttribute("dir", "rtl");
+    expect(screen.getByRole("heading", { name: "הגדרות" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "טעינת פרויקטים" })).toBeInTheDocument();
+    expect(await screen.findByText("current_revision")).toHaveAttribute("dir", "ltr");
+    expect(screen.getByText("Safe migration status.")).toHaveAttribute("dir", "auto");
+  });
+
   it("organizes only implemented capabilities into accessible categories", () => {
     vi.stubGlobal("fetch", successfulFetch()); render(<Settings />);
     for (const name of ["Appearance", "AI provider configuration", "Connections", "Data management", "System health", "Advanced diagnostics"]) expect(screen.getAllByText(name).length).toBeGreaterThan(0);

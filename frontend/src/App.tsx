@@ -1,5 +1,6 @@
 import { type KeyboardEvent as ReactKeyboardEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 import { Link, NavLink, Route, Routes, useLocation, useNavigate } from "react-router";
+import { useTranslation } from "react-i18next";
 
 import { AgentRunDetail, AgentRuns } from "./Agents";
 import { getHealth, getReadiness, listAutomationNotifications, listMemoryProposals, listProjects, queryCaptures, type AutomationNotification, type CaptureItem, type MemoryProposal, type ProjectRead } from "./api/client";
@@ -15,6 +16,7 @@ import { ProjectDetail, Projects } from "./Projects";
 import { Search } from "./Search";
 import { Settings } from "./Settings";
 import { SourceDetail, Sources } from "./Sources";
+import { BidiText, TechnicalText } from "./i18n/BidiText";
 
 type IconName = "home" | "inbox" | "knowledge" | "projects" | "search" | "tools" | "settings" | "menu" | "moon" | "sun" | "command" | "chevron";
 
@@ -23,22 +25,23 @@ function Icon({ name }: { name: IconName }) {
 }
 
 const groups = [
-  { path: "/", label: "Home", icon: "home", items: [] },
-  { path: "/inbox", label: "Inbox", icon: "inbox", items: [{ path: "/notifications", label: "Notifications" }] },
-  { path: "/context-hub", label: "Knowledge", icon: "knowledge", items: [{ path: "/sources", label: "Sources" }, { path: "/memories", label: "Memories" }, { path: "/proposals", label: "Proposals" }] },
-  { path: "/projects", label: "Projects", icon: "projects", items: [] },
-  { path: "/search", label: "Search & Ask", icon: "search", items: [{ path: "/answers", label: "Ask" }] },
-  { path: "/agents", label: "Tools", icon: "tools", items: [{ path: "/automations", label: "Automations" }, { path: "/external-context", label: "External context" }] },
-  { path: "/settings", label: "Settings", icon: "settings", items: [] },
-] as const satisfies ReadonlyArray<{ path: string; label: string; icon: IconName; items: ReadonlyArray<{ path: string; label: string }> }>;
+  { path: "/", labelKey: "shell.home", icon: "home", items: [] },
+  { path: "/inbox", labelKey: "shell.inbox", icon: "inbox", items: [{ path: "/notifications", labelKey: "shell.notifications" }] },
+  { path: "/context-hub", labelKey: "shell.knowledge", icon: "knowledge", items: [{ path: "/sources", labelKey: "shell.sources" }, { path: "/memories", labelKey: "shell.memories" }, { path: "/proposals", labelKey: "shell.proposals" }] },
+  { path: "/projects", labelKey: "shell.projects", icon: "projects", items: [] },
+  { path: "/search", labelKey: "shell.searchAndAsk", icon: "search", items: [{ path: "/answers", labelKey: "shell.ask" }] },
+  { path: "/agents", labelKey: "shell.tools", icon: "tools", items: [{ path: "/automations", labelKey: "shell.automations" }, { path: "/external-context", labelKey: "shell.externalContext" }] },
+  { path: "/settings", labelKey: "shell.settings", icon: "settings", items: [] },
+] as const;
 
 const commands = groups.flatMap((group) => [
-  { path: group.path, label: group.label, icon: group.icon },
+  { path: group.path, labelKey: group.labelKey, icon: group.icon },
   ...group.items.map((item) => ({ ...item, icon: group.icon })),
 ]);
 type LoadState = "loading" | "ready" | "error";
 
 function Home() {
+  const { t } = useTranslation();
   const [connection, setConnection] = useState<LoadState>("loading");
   const [projects, setProjects] = useState<ProjectRead[]>([]);
   const [projectState, setProjectState] = useState<LoadState>("loading");
@@ -90,58 +93,59 @@ function Home() {
 
   return <div className="home">
     <header className="page-header home__header">
-      <p className="eyebrow">Your workspace</p><h1>Good to see you.</h1>
-      <p>Capture what matters, then turn it into useful knowledge.</p>
+      <p className="eyebrow">{t("home.eyebrow")}</p><h1>{t("home.title")}</h1>
+      <p>{t("home.description")}</p>
     </header>
     <section className="home-context" aria-labelledby="home-context-heading">
-      <div><h2 id="home-context-heading">Workspace context</h2><p>Choose one exact context for Capture and review previews.</p></div>
-      <label htmlFor="home-context">Project or Unassigned</label><select id="home-context" value={context} onChange={(event) => setContext(event.target.value)}><option value="unassigned">Unassigned</option>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select>
+      <div><h2 id="home-context-heading">{t("home.contextTitle")}</h2><p>{t("home.contextDescription")}</p></div>
+      <label htmlFor="home-context">{t("home.contextLabel")}</label><select id="home-context" value={context} onChange={(event) => setContext(event.target.value)}><option value="unassigned">{t("home.unassigned")}</option>{projects.map((project) => <option key={project.id} value={project.id} dir="auto">{project.name}</option>)}</select>
     </section>
-    <section className="home-actions" aria-label="Start here">
+    <section className="home-actions" aria-label={t("home.startHere")}>
       <CaptureLauncher />
-      <Link className="action-card" to="/sources"><Icon name="knowledge" /><span><strong>Add document</strong><small>Bring material into your library</small></span></Link>
-      <Link className="action-card" to="/projects"><Icon name="projects" /><span><strong>Create project</strong><small>Organize a focused body of work</small></span></Link>
-      <Link className="action-card" to="/context-hub"><Icon name="knowledge" /><span><strong>Review knowledge</strong><small>Explore all available context</small></span></Link>
+      <Link className="action-card" to="/sources"><Icon name="knowledge" /><span><strong>{t("home.addDocument")}</strong><small>{t("home.addDocumentDescription")}</small></span></Link>
+      <Link className="action-card" to="/projects"><Icon name="projects" /><span><strong>{t("home.createProject")}</strong><small>{t("home.createProjectDescription")}</small></span></Link>
+      <Link className="action-card" to="/context-hub"><Icon name="knowledge" /><span><strong>{t("home.reviewKnowledge")}</strong><small>{t("home.reviewKnowledgeDescription")}</small></span></Link>
     </section>
     <section className="search-launcher" aria-labelledby="search-launcher-title">
       <Icon name="search" />
-      <div><h2 id="search-launcher-title">Search & Ask</h2><p>Find reviewed memories or ask an evidence-backed question.</p></div>
-      <div className="actions"><Link className="button-link" to="/search">Search knowledge</Link><Link className="button-link secondary" to="/answers">Ask a question</Link></div>
+      <div><h2 id="search-launcher-title">{t("shell.searchAndAsk")}</h2><p>{t("home.searchDescription")}</p></div>
+      <div className="actions"><Link className="button-link" to="/search">{t("home.searchKnowledge")}</Link><Link className="button-link secondary" to="/answers">{t("home.askQuestion")}</Link></div>
     </section>
     <div className="home-preview-grid">
-      <section className="panel home-panel" aria-labelledby="pending-captures-heading"><div className="section-heading"><div><p className="eyebrow">Exact context</p><h2 id="pending-captures-heading">Pending captures</h2></div><Link to="/inbox">Open inbox</Link></div>
-        {captureState === "loading" && <p>Loading captures…</p>}{captureState === "error" && <p className="empty-state">Captures are unavailable for this context.</p>}{captureState === "ready" && captures.length === 0 && <p className="empty-state">No pending captures in this context.</p>}{captureState === "ready" && captures.length > 0 && <ul className="home-preview-list">{captures.map((item) => <li key={item.id}><span className="hostile-text" dir="auto">{item.content}</span></li>)}</ul>}
+      <section className="panel home-panel" aria-labelledby="pending-captures-heading"><div className="section-heading"><div><p className="eyebrow">{t("home.exactContext")}</p><h2 id="pending-captures-heading">{t("home.pendingCaptures")}</h2></div><Link to="/inbox">{t("home.openInbox")}</Link></div>
+        {captureState === "loading" && <p>{t("home.loadingCaptures")}</p>}{captureState === "error" && <p className="empty-state">{t("home.capturesUnavailable")}</p>}{captureState === "ready" && captures.length === 0 && <p className="empty-state">{t("home.noPendingCaptures")}</p>}{captureState === "ready" && captures.length > 0 && <ul className="home-preview-list">{captures.map((item) => <li key={item.id}><BidiText>{item.content}</BidiText></li>)}</ul>}
       </section>
-      <section className="panel home-panel" aria-labelledby="pending-proposals-heading"><div className="section-heading"><div><p className="eyebrow">Knowledge review</p><h2 id="pending-proposals-heading">Pending proposals</h2></div><Link to="/proposals">Review</Link></div>
-        {context === "unassigned" && <p className="empty-state">Choose a Project to preview proposals without using unrestricted scope.</p>}{context !== "unassigned" && proposalState === "loading" && <p>Loading proposals…</p>}{context !== "unassigned" && proposalState === "error" && <p className="empty-state">Proposals are unavailable for this Project.</p>}{context !== "unassigned" && proposalState === "ready" && proposals.length === 0 && <p className="empty-state">No pending proposals on this loaded page.</p>}{context !== "unassigned" && proposalState === "ready" && proposals.length > 0 && <ul className="home-preview-list">{proposals.map((proposal) => <li key={proposal.id}><Link to={`/proposals/${proposal.id}`} dir="auto">{proposal.title?.trim() || proposal.content}</Link></li>)}</ul>}
+      <section className="panel home-panel" aria-labelledby="pending-proposals-heading"><div className="section-heading"><div><p className="eyebrow">{t("home.knowledgeReview")}</p><h2 id="pending-proposals-heading">{t("home.pendingProposals")}</h2></div><Link to="/proposals">{t("home.review")}</Link></div>
+        {context === "unassigned" && <p className="empty-state">{t("home.chooseProject")}</p>}{context !== "unassigned" && proposalState === "loading" && <p>{t("home.loadingProposals")}</p>}{context !== "unassigned" && proposalState === "error" && <p className="empty-state">{t("home.proposalsUnavailable")}</p>}{context !== "unassigned" && proposalState === "ready" && proposals.length === 0 && <p className="empty-state">{t("home.noPendingProposals")}</p>}{context !== "unassigned" && proposalState === "ready" && proposals.length > 0 && <ul className="home-preview-list">{proposals.map((proposal) => <li key={proposal.id}><Link to={`/proposals/${proposal.id}`}><BidiText>{proposal.title?.trim() || proposal.content}</BidiText></Link></li>)}</ul>}
       </section>
-      <section className="panel home-panel" aria-labelledby="notifications-heading"><div className="section-heading"><div><p className="eyebrow">Local notices</p><h2 id="notifications-heading">Notifications</h2></div><Link to="/notifications">Open inbox</Link></div>
-        {notificationState === "loading" && <p>Loading notifications…</p>}{notificationState === "error" && <p className="empty-state">Notifications are unavailable.</p>}{notificationState === "ready" && notifications.length === 0 && <p className="empty-state">No unread notifications.</p>}{notificationState === "ready" && notifications.length > 0 && <ul className="home-preview-list">{notifications.map((item) => <li key={item.id}><strong dir="auto">{item.title}</strong><small>{item.severity}</small></li>)}</ul>}
+      <section className="panel home-panel" aria-labelledby="notifications-heading"><div className="section-heading"><div><p className="eyebrow">{t("home.localNotices")}</p><h2 id="notifications-heading">{t("shell.notifications")}</h2></div><Link to="/notifications">{t("home.openInbox")}</Link></div>
+        {notificationState === "loading" && <p>{t("home.loadingNotifications")}</p>}{notificationState === "error" && <p className="empty-state">{t("home.notificationsUnavailable")}</p>}{notificationState === "ready" && notifications.length === 0 && <p className="empty-state">{t("home.noUnreadNotifications")}</p>}{notificationState === "ready" && notifications.length > 0 && <ul className="home-preview-list">{notifications.map((item) => <li key={item.id}><strong><BidiText>{item.title}</BidiText></strong><small><TechnicalText>{item.severity}</TechnicalText></small></li>)}</ul>}
       </section>
     </div>
     <section className="panel home-panel" aria-labelledby="recent-projects">
-      <div className="section-heading"><div><p className="eyebrow">Continue working</p><h2 id="recent-projects">Projects</h2></div><Link to="/projects">View all</Link></div>
-      {projectState === "loading" && <div className="skeleton-grid" aria-label="Loading projects"><span /><span /><span /><span /></div>}
-      {projectState === "error" && <p className="empty-state">Projects are unavailable right now.</p>}
-      {projectState === "ready" && projects.length === 0 && <div className="empty-state"><p>No projects yet.</p><Link to="/projects">Create your first project</Link></div>}
-      {projectState === "ready" && projects.length > 0 && <ul className="project-card-grid">{projects.slice(0, 4).map((project) => <li key={project.id}><Link to={`/projects/${project.id}`} title={project.name}><strong dir="auto">{project.name}</strong>{project.description?.trim() && <small dir="auto" title={project.description}>{project.description}</small>}</Link></li>)}</ul>}
+      <div className="section-heading"><div><p className="eyebrow">{t("home.continueWorking")}</p><h2 id="recent-projects">{t("shell.projects")}</h2></div><Link to="/projects">{t("home.viewAll")}</Link></div>
+      {projectState === "loading" && <div className="skeleton-grid" aria-label={t("home.loadingProjects")}><span /><span /><span /><span /></div>}
+      {projectState === "error" && <p className="empty-state">{t("home.projectsUnavailable")}</p>}
+      {projectState === "ready" && projects.length === 0 && <div className="empty-state"><p>{t("home.noProjects")}</p><Link to="/projects">{t("home.createFirstProject")}</Link></div>}
+      {projectState === "ready" && projects.length > 0 && <ul className="project-card-grid">{projects.slice(0, 4).map((project) => <li key={project.id}><Link to={`/projects/${project.id}`} title={project.name}><strong><BidiText>{project.name}</BidiText></strong>{project.description?.trim() && <small title={project.description}><BidiText>{project.description}</BidiText></small>}</Link></li>)}</ul>}
     </section>
     <section className={`service-strip connection--${connection}`} aria-live="polite">
-      <span className="connection__dot" aria-hidden="true" /><strong>Local services</strong>
-      <span>{connection === "loading" ? "Checking local services…" : connection === "ready" ? "Local services are ready" : "Unable to confirm local services"}</span>
-      {connection === "ready" && <><span className="sr-only">Healthy</span><span className="sr-only">Ready</span></>}
-      {connection === "error" && <button className="text-button" type="button" onClick={retry}>Retry</button>}
-      <Link to="/settings">Details</Link>
+      <span className="connection__dot" aria-hidden="true" /><strong>{t("home.localServices")}</strong>
+      <span>{t(connection === "loading" ? "home.checkingServices" : connection === "ready" ? "home.servicesReady" : "home.servicesUnavailable")}</span>
+      {connection === "ready" && <><span className="sr-only">{t("home.healthy")}</span><span className="sr-only">{t("home.ready")}</span></>}
+      {connection === "error" && <button className="text-button" type="button" onClick={retry}>{t("home.retry")}</button>}
+      <Link to="/settings">{t("home.details")}</Link>
     </section>
   </div>;
 }
 
 function CommandPalette({ close }: { close: () => void }) {
+  const { t } = useTranslation();
   const [query, setQuery] = useState("");
   const dialog = useRef<HTMLElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
-  const visible = commands.filter((command) => command.label.toLowerCase().includes(query.trim().toLowerCase()));
+  const visible = commands.filter((command) => t(command.labelKey).toLowerCase().includes(query.trim().toLowerCase()));
   useEffect(() => input.current?.focus(), []);
 
   function handleKeys(event: ReactKeyboardEvent<HTMLElement>) {
@@ -155,18 +159,19 @@ function CommandPalette({ close }: { close: () => void }) {
 
   return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) close(); }}>
     <section ref={dialog} className="command-palette" role="dialog" aria-modal="true" aria-labelledby="command-title" onKeyDown={handleKeys}>
-      <h2 id="command-title" className="sr-only">Command palette</h2>
-      <div className="command-search"><Icon name="search" /><input ref={input} aria-label="Search commands" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Where do you want to go?" /></div>
-      <p className="command-hint">Navigate to</p>
-      <ul>{visible.map((command) => <li key={command.path}><button type="button" onClick={() => { navigate(command.path); close(); }}><Icon name={command.icon} /><span>{command.label}</span><small>Open workspace</small></button></li>)}</ul>
-      {!visible.length && <p className="empty-state">No matching destinations.</p>}
-      <footer><span><kbd>Esc</kbd> close</span><span>Navigation only — nothing runs automatically</span></footer>
+      <h2 id="command-title" className="sr-only">{t("commandPalette.title")}</h2>
+      <div className="command-search"><Icon name="search" /><input ref={input} aria-label={t("commandPalette.searchLabel")} value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("commandPalette.searchPlaceholder")} /></div>
+      <p className="command-hint">{t("commandPalette.navigateTo")}</p>
+      <ul>{visible.map((command) => <li key={command.path}><button type="button" onClick={() => { navigate(command.path); close(); }}><Icon name={command.icon} /><span>{t(command.labelKey)}</span><small>{t("commandPalette.openWorkspace")}</small></button></li>)}</ul>
+      {!visible.length && <p className="empty-state">{t("commandPalette.noMatches")}</p>}
+      <footer><span><kbd dir="ltr">Esc</kbd> {t("commandPalette.close")}</span><span>{t("commandPalette.navigationOnly")}</span></footer>
     </section>
   </div>;
 }
 
 function NotFound() {
-  return <header className="page-header"><p className="eyebrow">404</p><h1>Page not found</h1><p>The requested local page does not exist.</p><Link className="button-link" to="/">Return home</Link></header>;
+  const { t } = useTranslation();
+  return <header className="page-header"><p className="eyebrow"><bdi dir="ltr">404</bdi></p><h1>{t("notFound.title")}</h1><p>{t("notFound.description")}</p><Link className="button-link" to="/">{t("notFound.returnHome")}</Link></header>;
 }
 
 function isPathInGroup(pathname: string, group: (typeof groups)[number]) {
@@ -180,6 +185,7 @@ function isPathMatch(pathname: string, path: string) {
 }
 
 export function App() {
+  const { t } = useTranslation();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [palette, setPalette] = useState(false);
@@ -211,14 +217,15 @@ export function App() {
   return <div className={`app-shell${collapsed ? " app-shell--collapsed" : ""}${mobileOpen ? " app-shell--mobile-open" : ""}`}>
     <aside className="sidebar">
       <div className="sidebar__top">
-        <Link className="brand" to="/" aria-label="Second Brain home"><span className="brand__mark">S</span><span className="brand__text">Second Brain</span></Link>
-        <button className="icon-button collapse-button tooltip" type="button" aria-label={collapsed ? "Expand navigation" : "Collapse navigation"} data-tooltip={collapsed ? "Expand navigation" : "Collapse navigation"} onClick={() => setCollapsed((value) => !value)}><Icon name="menu" /></button>
+        <Link className="brand" to="/" aria-label={t("shell.brandHome")}><span className="brand__mark">S</span><span className="brand__text">Second Brain</span></Link>
+        <button className="icon-button collapse-button tooltip" type="button" aria-label={t(collapsed ? "shell.expandNavigation" : "shell.collapseNavigation")} data-tooltip={t(collapsed ? "shell.expandNavigation" : "shell.collapseNavigation")} onClick={() => setCollapsed((value) => !value)}><Icon name="menu" /></button>
       </div>
-      <nav id={navigationId} aria-label="Primary navigation"><ul>{groups.map((group) => {
+      <nav id={navigationId} aria-label={t("shell.primaryNavigation")}><ul>{groups.map((group) => {
         const active = isPathInGroup(location.pathname, group);
         const expanded = active || expandedGroups.has(group.path);
         const child = group.items.find((item) => isPathMatch(location.pathname, item.path));
-        const compactLabel = child ? `${group.label}: ${child.label}` : group.label;
+        const groupLabel = t(group.labelKey);
+        const compactLabel = child ? t("shell.compactGroup", { group: groupLabel, item: t(child.labelKey) }) : groupLabel;
         return <li className={`nav-group${active ? " nav-group--active" : ""}`} key={group.path}>
           <div className="nav-group__row">
             <NavLink
@@ -227,21 +234,21 @@ export function App() {
               aria-label={collapsed ? compactLabel : undefined}
               className={({ isActive }) => `${collapsed ? "tooltip " : ""}${active || isActive ? "active" : ""}`.trim()}
               data-tooltip={collapsed ? compactLabel : undefined}
-            ><Icon name={group.icon} /><span>{group.label}</span></NavLink>
-            {!!group.items.length && !collapsed && <button className="nav-group__toggle" type="button" aria-label={`${expanded ? "Collapse" : "Expand"} ${group.label}`} aria-expanded={expanded} onClick={() => toggleGroup(group.path)}><Icon name="chevron" /></button>}
+            ><Icon name={group.icon} /><span>{groupLabel}</span></NavLink>
+            {!!group.items.length && !collapsed && <button className="nav-group__toggle" type="button" aria-label={t(expanded ? "shell.collapseGroup" : "shell.expandGroup", { group: groupLabel })} aria-expanded={expanded} onClick={() => toggleGroup(group.path)}><Icon name="chevron" /></button>}
           </div>
-          {!!group.items.length && expanded && <ul className="nav-sublist">{group.items.map((item) => <li key={item.path}><NavLink to={item.path}>{item.label}</NavLink></li>)}</ul>}
+          {!!group.items.length && expanded && <ul className="nav-sublist">{group.items.map((item) => <li key={item.path}><NavLink to={item.path}>{t(item.labelKey)}</NavLink></li>)}</ul>}
         </li>;
       })}</ul></nav>
       <div className="sidebar__footer">
         <CaptureLauncher />
-        <button ref={paletteTrigger} className={`command-trigger${collapsed ? " tooltip" : ""}`} type="button" aria-label={collapsed ? "Quick switch" : undefined} data-tooltip={collapsed ? "Quick switch (Ctrl+K)" : undefined} aria-keyshortcuts="Control+K" onClick={() => setPalette(true)}><Icon name="command" /><span>Quick switch</span><kbd>Ctrl K</kbd></button>
-        <button className={`theme-toggle${collapsed ? " tooltip" : ""}`} type="button" aria-label={dark ? "Use light theme" : "Use dark theme"} data-tooltip={collapsed ? (dark ? "Use light theme" : "Use dark theme") : undefined} onClick={() => setDark((value) => !value)}><Icon name={dark ? "sun" : "moon"} /><span>{dark ? "Use light theme" : "Use dark theme"}</span></button>
-        <p className="sidebar__note"><span className="connection__dot" /> Local-first workspace</p>
+        <button ref={paletteTrigger} className={`command-trigger${collapsed ? " tooltip" : ""}`} type="button" aria-label={collapsed ? t("shell.quickSwitch") : undefined} data-tooltip={collapsed ? t("shell.quickSwitchShortcut") : undefined} aria-keyshortcuts="Control+K" onClick={() => setPalette(true)}><Icon name="command" /><span>{t("shell.quickSwitch")}</span><kbd dir="ltr">Ctrl K</kbd></button>
+        <button className={`theme-toggle${collapsed ? " tooltip" : ""}`} type="button" aria-label={t(dark ? "shell.useLightTheme" : "shell.useDarkTheme")} data-tooltip={collapsed ? t(dark ? "shell.useLightTheme" : "shell.useDarkTheme") : undefined} onClick={() => setDark((value) => !value)}><Icon name={dark ? "sun" : "moon"} /><span>{t(dark ? "shell.useLightTheme" : "shell.useDarkTheme")}</span></button>
+        <p className="sidebar__note"><span className="connection__dot" /> {t("shell.localFirstWorkspace")}</p>
       </div>
     </aside>
-    <button className="mobile-menu" type="button" aria-label="Open navigation" aria-controls={navigationId} aria-expanded={mobileOpen} onClick={() => setMobileOpen((value) => !value)}><Icon name="menu" /></button>
-    {mobileOpen && <button className="sidebar-scrim" type="button" aria-label="Close navigation" onClick={() => setMobileOpen(false)} />}
+    <button className="mobile-menu" type="button" aria-label={t("shell.openNavigation")} aria-controls={navigationId} aria-expanded={mobileOpen} onClick={() => setMobileOpen((value) => !value)}><Icon name="menu" /></button>
+    {mobileOpen && <button className="sidebar-scrim" type="button" aria-label={t("shell.closeNavigation")} onClick={() => setMobileOpen(false)} />}
     <main className="main-content"><Routes>
       <Route path="/" element={<Home />} /><Route path="/projects" element={<Projects />} /><Route path="/projects/:projectId" element={<ProjectDetail />} />
       <Route path="/sources" element={<Sources />} /><Route path="/sources/:sourceId" element={<SourceDetail />} /><Route path="/sources/:sourceId/ingest" element={<DocumentIngestion />} /><Route path="/source-documents/:documentId" element={<SourceDocumentDetail />} />

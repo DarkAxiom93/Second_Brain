@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
+import { setLanguage } from "./i18n";
 
 const projectId = "11111111-1111-4111-8111-111111111111";
 const token = "opaque-secret-reopen-token";
@@ -20,7 +21,7 @@ function emptyPage(cursor: string | null = null) { return { contract_version: "c
 function renderHub() { return render(<MemoryRouter initialEntries={["/context-hub"]}><App /></MemoryRouter>); }
 function bodyOf(call: unknown[]) { return JSON.parse((call[1] as RequestInit).body as string) as Record<string, unknown>; }
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); sessionStorage.clear(); });
+afterEach(async () => { cleanup(); vi.unstubAllGlobals(); await setLanguage("en"); localStorage.clear(); sessionStorage.clear(); });
 
 describe("Context Hub", () => {
   it("provides the route and navigation but performs no Hub read before exact scope submission", async () => {
@@ -145,5 +146,36 @@ describe("Context Hub", () => {
     expect(document.body.innerHTML).not.toContain("cp114-opaque-cursor");
     expect(localStorage.length).toBe(0); expect(sessionStorage.length).toBe(0);
     expect(screen.queryByRole("link", { name: /javascript|go/i })).not.toBeInTheDocument();
+  });
+
+  it("renders Hebrew RTL with inert mixed-direction content and preserves the exact query contract", async () => {
+    await setLanguage("he");
+    const hostile = 'עברית English <svg onload=alert(1)> \u202E';
+    const page = { contract_version: "context-hub-v1", groups: [{ family: "local_source", items: [], exhausted: true }, { family: "github", items: [item("github", { title: hostile, text: hostile })], exhausted: true }, { family: "google_calendar", items: [], exhausted: true }], next_cursor: null };
+    const fetchMock = vi.fn().mockResolvedValueOnce(response(projects)).mockResolvedValueOnce(response(page)).mockResolvedValueOnce(response(facets));
+    vi.stubGlobal("fetch", fetchMock); renderHub();
+    expect(document.documentElement).toHaveAttribute("dir", "rtl");
+    await userEvent.selectOptions(await screen.findByLabelText("היקף מדויק"), projectId);
+    await userEvent.type(screen.getByLabelText(/שאילתת טקסט/), " bounded ");
+    await userEvent.click(screen.getByRole("button", { name: "חיפוש הקשר" }));
+    const hostileNodes = await screen.findAllByText(hostile);
+    expect(hostileNodes).toHaveLength(2); expect(hostileNodes.every(node => node.tagName === "BDI" && node.getAttribute("dir") === "auto")).toBe(true);
+    expect(document.querySelector("svg, script, img, iframe")).toBeNull();
+    expect(bodyOf(fetchMock.mock.calls[1])).toEqual({ scope, families: ["local_source", "github", "google_calendar"], kinds: [], trust: [], states: [], query: "bounded", page_size: 20 });
+    expect(document.body).not.toHaveTextContent(token);
+  });
+
+  it("focuses the localized close control after safe detail failure and preserves reopen identity", async () => {
+    await setLanguage("he");
+    const safeItem = item("github", { title: "בטוח", text: "תוכן" });
+    const page = { contract_version: "context-hub-v1", groups: [{ family: "local_source", items: [], exhausted: true }, { family: "github", items: [safeItem], exhausted: true }, { family: "google_calendar", items: [], exhausted: true }], next_cursor: null };
+    const fetchMock = vi.fn().mockResolvedValueOnce(response(projects)).mockResolvedValueOnce(response(page)).mockResolvedValueOnce(response(facets)).mockResolvedValueOnce(response({ detail: "private" }, 500));
+    vi.stubGlobal("fetch", fetchMock); renderHub();
+    await userEvent.selectOptions(await screen.findByLabelText("היקף מדויק"), projectId); await userEvent.click(screen.getByRole("button", { name: "חיפוש הקשר" }));
+    await userEvent.click(await screen.findByRole("button", { name: "פתיחת פרטי סוגיה מדויקים" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("לא ניתן לפתוח מחדש");
+    const close = screen.getByRole("button", { name: "סגירת הפרטים וחזרה לתוצאה" }); await waitFor(() => expect(close).toHaveFocus());
+    expect(bodyOf(fetchMock.mock.calls[3])).toEqual({ scope, family: "github", reopen_id: token });
+    expect(document.body).not.toHaveTextContent("private"); expect(document.body).not.toHaveTextContent(token);
   });
 });

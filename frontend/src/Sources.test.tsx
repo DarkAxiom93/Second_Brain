@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { SourceDetail, Sources } from "./Sources";
+import { setLanguage } from "./i18n";
 
 const id = "11111111-1111-4111-8111-111111111111";
 const source = { id, source_type: "note", name: "Research notes", reference: "page 2", checksum: "abc", created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-02T00:00:00Z" };
@@ -11,9 +12,33 @@ const memory = { link_id: "22222222-2222-4222-8222-222222222222", source_id: id,
 function response(body: unknown, status = 200): Response { return { ok: status >= 200 && status < 300, status, json: vi.fn().mockResolvedValue(body) } as unknown as Response; }
 function renderList() { return render(<MemoryRouter><Routes><Route path="/" element={<Sources />} /><Route path="/sources/:sourceId" element={<p>Created source page</p>} /></Routes></MemoryRouter>); }
 function renderDetail(value = id) { return render(<MemoryRouter initialEntries={[`/sources/${value}`]}><Routes><Route path="/sources/:sourceId" element={<SourceDetail />} /></Routes></MemoryRouter>); }
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(async () => { cleanup(); vi.unstubAllGlobals(); await setLanguage("en"); localStorage.clear(); });
 
 describe("sources list and creation", () => {
+  it("localizes the Hebrew list and create validation while preserving hostile Source values", async () => {
+    await setLanguage("he");
+    const hostileName = '<img src=x onerror="alert(1)"> מקור English 123\u202E.exe';
+    const technicalType = "github/issue.v1";
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response([{ ...source, name: hostileName, source_type: technicalType }])));
+    renderList();
+
+    expect(await screen.findByRole("heading", { name: "מקורות" })).toBeInTheDocument();
+    expect(document.documentElement).toHaveAttribute("dir", "rtl");
+    const sourceName = screen.getByText(hostileName);
+    expect(sourceName).toHaveAttribute("dir", "auto");
+    expect(sourceName.textContent).toBe(hostileName);
+    expect(screen.getByText(technicalType)).toHaveAttribute("dir", "ltr");
+    expect(screen.getByRole("navigation", { name: "דפי מקורות" })).toBeInTheDocument();
+    expect(document.querySelector("img")).toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: "מקור חדש" }));
+    const type = screen.getByLabelText("סוג המקור");
+    expect(type).toHaveFocus();
+    await userEvent.click(screen.getByRole("button", { name: "יצירת מקור" }));
+    expect(await screen.findByText("יש להזין סוג מקור.")).toHaveAttribute("role", "alert");
+    expect(type).toHaveFocus();
+  });
+
   it("shows loading, one list request, safe fields, and accessible pagination", async () => {
     const fetchMock = vi.fn().mockResolvedValue(response([source])); vi.stubGlobal("fetch", fetchMock); renderList();
     expect(screen.getByText("Loading sources…")).toBeInTheDocument();
@@ -62,6 +87,42 @@ describe("sources list and creation", () => {
 });
 
 describe("source detail", () => {
+  it("localizes Hebrew detail and isolates hostile provenance without changing exact requests", async () => {
+    await setLanguage("he");
+    const hostileName = "מקור English / 11111111-1111-4111-8111-111111111111";
+    const hostileFilename = '<svg onload="alert(1)"> מסמך English\u202E.pdf';
+    const hostileMemory = "זיכרון English 987\u202E.exe";
+    const hostileLocation = "פסקה 1 / C:\\Users\\אבג";
+    const reference = "https://example.test/אבג?q=English";
+    const checksum = "a".repeat(64);
+    const documentId = "44444444-4444-4444-8444-444444444444";
+    const documentRecord = { id: documentId, source_id: id, media_type: "text/plain", original_filename: hostileFilename, byte_size: 12, ingestion_status: "extracted", error_code: null, extracted_at: "2026-01-01T00:00:00Z", created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z", chunk_count: 1 };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(response({ ...source, name: hostileName, reference, checksum }))
+      .mockResolvedValueOnce(response([{ ...memory, title: hostileMemory, source_location: hostileLocation }]))
+      .mockResolvedValueOnce(response([documentRecord]));
+    vi.stubGlobal("fetch", fetchMock);
+    renderDetail();
+
+    const heading = await screen.findByRole("heading", { name: hostileName });
+    expect(heading.querySelector("bdi")).toHaveAttribute("dir", "auto");
+    for (const node of screen.getAllByText(hostileName)) expect(node).toHaveAttribute("dir", "auto");
+    expect(screen.getByText(reference)).toHaveAttribute("dir", "ltr");
+    expect(screen.getByText(checksum)).toHaveAttribute("dir", "ltr");
+    expect(screen.getByText(hostileFilename)).toHaveAttribute("dir", "auto");
+    expect(screen.getByText(hostileMemory)).toHaveAttribute("dir", "auto");
+    expect(screen.getByText(hostileLocation)).toHaveAttribute("dir", "auto");
+    expect(screen.getByText(id)).toHaveAttribute("dir", "ltr");
+    expect(document.querySelector("svg")).toBeNull();
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      `/api/sources/${id}`,
+      `/api/sources/${id}/memories?limit=100&offset=0`,
+      `/api/sources/${id}/documents?limit=20&offset=0`,
+    ]);
+    expect(screen.getByRole("link", { name: "קליטת מסמך" })).toHaveAttribute("href", `/sources/${id}/ingest`);
+    expect(screen.getByRole("link", { name: "חזרה למקורות" })).toHaveAttribute("href", "/sources");
+  });
+
   it("shows all fields and existing relationship summary", async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(response(source)).mockResolvedValueOnce(response([memory])).mockResolvedValueOnce(response([])); vi.stubGlobal("fetch", fetchMock); renderDetail();
     expect(screen.getByText("Loading source…")).toBeInTheDocument(); expect(await screen.findByRole("heading", { name: source.name })).toBeInTheDocument();

@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ProjectDetail, Projects } from "./Projects";
+import { setLanguage } from "./i18n";
 
 const project = {
   id: "11111111-1111-4111-8111-111111111111",
@@ -25,9 +26,34 @@ function renderDetail(id = project.id) {
   return render(<MemoryRouter initialEntries={[`/projects/${id}`]}><Routes><Route path="/projects/:projectId" element={<ProjectDetail />} /></Routes></MemoryRouter>);
 }
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(async () => { cleanup(); vi.unstubAllGlobals(); await setLanguage("en"); localStorage.clear(); });
 
 describe("project list", () => {
+  it("localizes the Hebrew list and create validation while preserving hostile Project text", async () => {
+    await setLanguage("he");
+    const hostileName = '<img src=x onerror="alert(1)"> פרויקט English 123\u202E.exe';
+    const hostileDescription = "C:\\Users\\אבג\\project-11111111-1111-4111-8111-111111111111";
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse([{ ...project, name: hostileName, description: hostileDescription }])));
+    renderProjects();
+
+    expect(await screen.findByRole("heading", { name: "פרויקטים" })).toBeInTheDocument();
+    expect(document.documentElement).toHaveAttribute("dir", "rtl");
+    expect(screen.getByRole("navigation", { name: "דפי פרויקטים" })).toBeInTheDocument();
+    expect(screen.getByText(hostileName)).toHaveAttribute("dir", "auto");
+    expect(screen.getByText(hostileDescription)).toHaveAttribute("dir", "auto");
+    expect(screen.getByText(hostileName).textContent).toBe(hostileName);
+    expect(document.querySelector("img")).toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: "פרויקט חדש" }));
+    const dialog = screen.getByRole("dialog", { name: "פרויקט חדש" });
+    const name = screen.getByLabelText("שם");
+    expect(name).toHaveFocus();
+    await userEvent.click(screen.getByRole("button", { name: "יצירת פרויקט" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("יש להזין שם פרויקט.");
+    expect(name).toHaveFocus();
+    expect(dialog).toBeInTheDocument();
+  });
+
   it("shows loading, then populated data with accessible controls and no N+1 request", async () => {
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse([project]));
     vi.stubGlobal("fetch", fetchMock);
@@ -131,6 +157,29 @@ describe("project creation", () => {
 });
 
 describe("project detail", () => {
+  it("localizes Hebrew detail and isolates hostile content and technical metadata", async () => {
+    await setLanguage("he");
+    const hostileName = "פרויקט English / 11111111-1111-4111-8111-111111111111";
+    const hostileDescription = '<svg onload="alert(1)"> תיאור English\u202E.exe';
+    const value = { ...project, name: hostileName, description: hostileDescription };
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse(value)));
+    renderDetail();
+
+    const heading = await screen.findByRole("heading", { name: hostileName });
+    expect(heading.querySelector("bdi")).toHaveAttribute("dir", "auto");
+    const description = screen.getByText(hostileDescription);
+    expect(description).toHaveAttribute("dir", "auto");
+    expect(description.textContent).toBe(hostileDescription);
+    expect(document.querySelector("svg")).toBeNull();
+    await userEvent.click(screen.getByText("מטא-נתוני הפרויקט"));
+    const identifier = screen.getByText(project.id);
+    expect(identifier).toHaveAttribute("dir", "ltr");
+    expect(identifier.textContent).toBe(project.id);
+    expect(project.created_at).toBe("2026-07-31T10:00:00Z");
+    expect(project.updated_at).toBe("2026-07-31T11:00:00Z");
+    expect(screen.getByRole("link", { name: "חזרה לפרויקטים" })).toHaveAttribute("href", "/projects");
+  });
+
   it("shows loading and every safe field", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse(project)));
     renderDetail();

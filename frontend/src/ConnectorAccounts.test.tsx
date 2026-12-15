@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ConnectorAccounts } from "./ConnectorAccounts";
+import { setLanguage } from "./i18n";
 
 const reference = "sbcred:v1:12345678-1234-4123-8123-123456789abc";
 const account = (revision = 0, lifecycle: "disabled" | "enabled" | "revoked" = "disabled") => ({
@@ -13,7 +14,7 @@ const account = (revision = 0, lifecycle: "disabled" | "enabled" | "revoked" = "
 });
 const response = (body: unknown, status = 200) => ({ ok: status >= 200 && status < 300, status, json: vi.fn().mockResolvedValue(body) }) as unknown as Response;
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+afterEach(async () => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); await setLanguage("en"); localStorage.clear(); });
 
 describe("connector account settings flow", () => {
   it("creates only from an opaque reference, clears it, and uses no browser persistence", async () => {

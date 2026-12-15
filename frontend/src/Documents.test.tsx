@@ -1,9 +1,10 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { DocumentIngestion, SourceDocumentDetail } from "./Documents";
+import { setLanguage } from "./i18n";
 
 const sourceId = "11111111-1111-4111-8111-111111111111";
 const documentId = "22222222-2222-4222-8222-222222222222";
@@ -13,9 +14,30 @@ const extractionConfig = { provider: "openai", model: "test-model", prompt_versi
 function response(body: unknown, status = 200): Response { return { ok: status >= 200 && status < 300, status, json: vi.fn().mockResolvedValue(body) } as unknown as Response; }
 function ingestion() { return render(<MemoryRouter initialEntries={[`/sources/${sourceId}/ingest`]}><Routes><Route path="/sources/:sourceId/ingest" element={<DocumentIngestion />} /><Route path="/source-documents/:documentId" element={<p>Document destination</p>} /></Routes></MemoryRouter>); }
 function detail(id = documentId) { return render(<MemoryRouter initialEntries={[`/source-documents/${id}`]}><Routes><Route path="/source-documents/:documentId" element={<SourceDocumentDetail />} /></Routes></MemoryRouter>); }
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(async () => { cleanup(); vi.unstubAllGlobals(); await setLanguage("en"); localStorage.clear(); });
 
 describe("document ingestion", () => {
+  it("localizes Hebrew ingestion, focuses validation, and preserves exact hostile input bytes", async () => {
+    await setLanguage("he");
+    const hostileText = '<script>alert("x")</script> אבג English\u202E.txt';
+    const hostileFilename = "מסמך English 123.txt";
+    const fetchMock = vi.fn().mockResolvedValue(response({ ...documentRecord, generation_status: "created" }));
+    vi.stubGlobal("fetch", fetchMock);
+    ingestion();
+
+    expect(screen.getByRole("heading", { name: "קליטת מסמך" })).toBeInTheDocument();
+    expect(document.documentElement).toHaveAttribute("dir", "rtl");
+    await userEvent.click(screen.getByRole("button", { name: "קליטת מסמך" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("יש להזין טקסט לקליטה");
+    expect(screen.getByLabelText("טקסט המסמך")).toHaveFocus();
+    fireEvent.change(screen.getByLabelText("טקסט המסמך"), { target: { value: hostileText } });
+    fireEvent.change(screen.getByLabelText(/שם הקובץ המקורי/), { target: { value: hostileFilename } });
+    await userEvent.click(screen.getByRole("button", { name: "קליטת מסמך" }));
+    await screen.findByText("Document destination");
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ text: hostileText, original_filename: hostileFilename, chunk_size: 2000, chunk_overlap: 200 });
+    expect(document.querySelector("script")).toBeNull();
+  });
+
   it("rejects empty JSON text, focuses it, and sends the exact valid body", async () => {
     const fetchMock = vi.fn().mockResolvedValue(response({ ...documentRecord, generation_status: "created" })); vi.stubGlobal("fetch", fetchMock); ingestion();
     await userEvent.click(screen.getByRole("button", { name: "Ingest document" })); expect(screen.getByLabelText("Document text")).toHaveFocus(); expect(fetchMock).not.toHaveBeenCalled();
@@ -45,6 +67,35 @@ describe("document ingestion", () => {
 });
 
 describe("document detail", () => {
+  it("localizes Hebrew detail and isolates hostile document and chunk content without changing requests", async () => {
+    await setLanguage("he");
+    const hostileFilename = '<img src=x onerror="alert(1)"> מסמך English\u202E.pdf';
+    const hostileContent = '<svg onload="alert(1)"> ראיה English 123\u202E.exe';
+    const hostileLocator = "עמוד 2 / C:\\Users\\אבג";
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(response({ ...documentRecord, original_filename: hostileFilename }))
+      .mockResolvedValueOnce(response([{ ...chunk, content: hostileContent, locator: hostileLocator }]))
+      .mockResolvedValueOnce(response(extractionConfig));
+    vi.stubGlobal("fetch", fetchMock);
+    detail();
+
+    expect(await screen.findByRole("heading", { name: "פרטי המסמך" })).toBeInTheDocument();
+    expect(screen.getByText(hostileFilename)).toHaveAttribute("dir", "auto");
+    expect(screen.getByText(hostileContent)).toHaveAttribute("dir", "auto");
+    expect(screen.getByText(hostileLocator)).toHaveAttribute("dir", "auto");
+    expect(screen.getByText(documentId)).toHaveAttribute("dir", "ltr");
+    expect(screen.getByText("text/plain")).toHaveAttribute("dir", "ltr");
+    expect(screen.getByText("extracted")).toHaveAttribute("dir", "ltr");
+    expect(screen.getByRole("navigation", { name: "דפי מקטעים" })).toBeInTheDocument();
+    expect(await screen.findByText(/יש להגדיר ספק חילוץ/)).toHaveAttribute("role", "status");
+    expect(document.querySelector("img, svg")).toBeNull();
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      `/api/source-documents/${documentId}`,
+      `/api/source-documents/${documentId}/chunks?limit=20&offset=0`,
+      "/api/sources/extraction-configuration",
+    ]);
+  });
+
   it("renders metadata and chunk text with one page request and pagination", async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(response(documentRecord)).mockResolvedValueOnce(response([chunk])).mockResolvedValueOnce(response(extractionConfig)); vi.stubGlobal("fetch", fetchMock); detail(); expect(screen.getByText("Loading document…")).toBeInTheDocument(); expect(await screen.findByText("private extracted evidence")).toBeInTheDocument(); await screen.findByText(/Configure an extraction provider/); expect(fetchMock).toHaveBeenCalledTimes(3); expect(screen.getByRole("button", { name: "Next" })).toBeDisabled(); expect(screen.getByRole("link", { name: "Back to source" })).toHaveAttribute("href", `/sources/${sourceId}`);
   });

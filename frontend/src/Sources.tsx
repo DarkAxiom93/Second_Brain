@@ -1,20 +1,23 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
+import { useTranslation } from "react-i18next";
 
 import {
   createSource, getSource, isSourceId, listSourceDocuments, listSourceMemories, listSources,
   SourceNotFoundError, type LinkedMemoryRead, type SourceDocumentRead, type SourceRead,
 } from "./api/client";
 import { Dialog, PageHeader } from "./Workspace";
+import { BidiText, TechnicalText } from "./i18n/BidiText";
+import { formatDateTime, formatNumber } from "./i18n/format";
+import { activeLanguage } from "./i18n";
 
 const PAGE_SIZE = 20;
 type LoadState = "loading" | "ready" | "error";
-
-function formatTimestamp(value: string): string {
-  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
-}
+type SourceField = "sourceType" | "name" | "reference" | "checksum";
+type SourceValidationError = "typeRequired" | "typeTooLong" | "nameRequired" | "nameTooLong" | "checksumTooLong";
 
 export function Sources() {
+  const { t } = useTranslation();
   const [sources, setSources] = useState<SourceRead[]>([]);
   const [state, setState] = useState<LoadState>("loading");
   const [offset, setOffset] = useState(0);
@@ -23,8 +26,8 @@ export function Sources() {
   const [name, setName] = useState("");
   const [reference, setReference] = useState("");
   const [checksum, setChecksum] = useState("");
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [submitError, setSubmitError] = useState("");
+  const [errors, setErrors] = useState<Partial<Record<SourceField, SourceValidationError>>>({});
+  const [submitError, setSubmitError] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [creating, setCreating] = useState(false);
   const createButton = useRef<HTMLButtonElement>(null);
@@ -45,7 +48,7 @@ export function Sources() {
   useEffect(() => () => submitController.current?.abort(), []);
 
   const retry = useCallback(() => setAttempt((value) => value + 1), []);
-  const closeCreate = useCallback(() => { if (!submitting) { setCreating(false); setSubmitError(""); requestAnimationFrame(() => createButton.current?.focus()); } }, [submitting]);
+  const closeCreate = useCallback(() => { if (!submitting) { setCreating(false); setSubmitError(false); requestAnimationFrame(() => createButton.current?.focus()); } }, [submitting]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -53,10 +56,10 @@ export function Sources() {
     const typeValue = sourceType.trim();
     const nameValue = name.trim();
     const checksumValue = checksum.trim();
-    const nextErrors: Record<string, string> = {};
-    if (typeValue.length < 1 || typeValue.length > 50) nextErrors.sourceType = typeValue ? "Use 50 characters or fewer." : "Enter a source type.";
-    if (nameValue.length < 1 || nameValue.length > 255) nextErrors.name = nameValue ? "Use 255 characters or fewer." : "Enter a source name.";
-    if (checksumValue.length > 64) nextErrors.checksum = "Use 64 characters or fewer.";
+    const nextErrors: Partial<Record<SourceField, SourceValidationError>> = {};
+    if (typeValue.length < 1 || typeValue.length > 50) nextErrors.sourceType = typeValue ? "typeTooLong" : "typeRequired";
+    if (nameValue.length < 1 || nameValue.length > 255) nextErrors.name = nameValue ? "nameTooLong" : "nameRequired";
+    if (checksumValue.length > 64) nextErrors.checksum = "checksumTooLong";
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length) {
       if (nextErrors.sourceType) typeRef.current?.focus();
@@ -64,7 +67,7 @@ export function Sources() {
       else checksumRef.current?.focus();
       return;
     }
-    setSubmitError("");
+    setSubmitError(false);
     setSubmitting(true);
     const controller = new AbortController();
     submitController.current = controller;
@@ -76,7 +79,7 @@ export function Sources() {
       navigate(`/sources/${source.id}`);
     } catch {
       if (!controller.signal.aborted) {
-        setSubmitError("The source could not be created. Try again.");
+        setSubmitError(true);
         setSubmitting(false);
       }
     } finally {
@@ -84,30 +87,31 @@ export function Sources() {
     }
   }
 
-  const field = (id: string, label: string, value: string, setter: (value: string) => void, ref?: React.RefObject<HTMLInputElement | null>, optional = false) => (
-    <><label htmlFor={id}>{label} {optional && <span>(optional)</span>}</label><input ref={ref} id={id} value={value} disabled={submitting} aria-invalid={Boolean(errors[id])} aria-describedby={errors[id] ? `${id}-error` : undefined} onChange={(event) => setter(event.target.value)} />{errors[id] && <p id={`${id}-error`} className="field-error" role="alert">{errors[id]}</p>}</>
+  const field = (id: SourceField, label: string, value: string, setter: (value: string) => void, ref?: React.RefObject<HTMLInputElement | null>, optional = false) => (
+    <><label htmlFor={id}>{label} {optional && <span>({t("sources.optional")})</span>}</label><input ref={ref} id={id} value={value} disabled={submitting} aria-invalid={Boolean(errors[id])} aria-describedby={errors[id] ? `${id}-error` : undefined} onChange={(event) => setter(event.target.value)} />{errors[id] && <p id={`${id}-error`} className="field-error" role="alert">{t(`sources.${errors[id]}`)}</p>}</>
   );
 
   return <>
-    <PageHeader eyebrow="Provenance" title="Sources" description="Inspect existing provenance and its documents." actions={<button ref={createButton} type="button" onClick={() => setCreating(true)}>New source</button>} />
-    <section className="panel workspace-panel" aria-labelledby="source-list-heading" aria-busy={state === "loading"}><div className="section-heading"><h2 id="source-list-heading">Source library</h2><span className="result-count">Page {offset / PAGE_SIZE + 1}</span></div><div aria-live="polite">
-      {state === "loading" && <p>Loading sources…</p>}
-      {state === "error" && <div className="empty-state"><p>Sources could not be loaded.</p><button type="button" onClick={retry}>Retry</button></div>}
-      {state === "ready" && sources.length === 0 && <p className="empty-state">No sources found.</p>}
-      {state === "ready" && sources.length > 0 && <ul className="project-list compact-content-list">{sources.map((source) => <li key={source.id}><div className="content-row__main"><h3><Link to={`/sources/${source.id}`}>{source.name}</Link></h3></div><div className="content-row__meta"><span>{source.source_type}</span><span>{formatTimestamp(source.updated_at)}</span></div></li>)}</ul>}
-    </div>{state === "ready" && <nav className="pagination" aria-label="Source pages"><button className="secondary" type="button" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}>Previous</button><button className="secondary" type="button" disabled={sources.length < PAGE_SIZE} onClick={() => setOffset(offset + PAGE_SIZE)}>Next</button></nav>}</section>
-    {creating && <Dialog title="New source" labelledBy="create-source-heading" close={closeCreate}><form onSubmit={submit} noValidate>
-      {field("sourceType", "Source type", sourceType, setSourceType, typeRef)}
-      {field("name", "Name", name, setName, nameRef)}
-      {field("reference", "Reference", reference, setReference, undefined, true)}
-      {field("checksum", "Checksum", checksum, setChecksum, checksumRef, true)}
-      {submitError && <p className="field-error" role="alert">{submitError}</p>}
-      <div className="button-row"><button type="submit" disabled={submitting}>{submitting ? "Creating…" : "Create source"}</button><button className="secondary" type="button" disabled={submitting} onClick={closeCreate}>Cancel</button></div>
+    <PageHeader eyebrow={t("sources.eyebrow")} title={t("sources.title")} description={t("sources.description")} actions={<button ref={createButton} type="button" onClick={() => setCreating(true)}>{t("sources.newSource")}</button>} />
+    <section className="panel workspace-panel" aria-labelledby="source-list-heading" aria-busy={state === "loading"}><div className="section-heading"><h2 id="source-list-heading">{t("sources.library")}</h2><span className="result-count">{t("sources.page", { page: formatNumber(offset / PAGE_SIZE + 1, activeLanguage()) })}</span></div><div aria-live="polite">
+      {state === "loading" && <p>{t("sources.loading")}</p>}
+      {state === "error" && <div className="empty-state"><p>{t("sources.loadFailed")}</p><button type="button" onClick={retry}>{t("sources.retry")}</button></div>}
+      {state === "ready" && sources.length === 0 && <p className="empty-state">{t("sources.empty")}</p>}
+      {state === "ready" && sources.length > 0 && <ul className="project-list compact-content-list">{sources.map((source) => <li key={source.id}><div className="content-row__main"><h3><Link to={`/sources/${source.id}`}><BidiText>{source.name}</BidiText></Link></h3></div><div className="content-row__meta"><TechnicalText>{source.source_type}</TechnicalText><TechnicalText>{formatDateTime(source.updated_at, activeLanguage())}</TechnicalText></div></li>)}</ul>}
+    </div>{state === "ready" && <nav className="pagination" aria-label={t("sources.pages")}><button className="secondary" type="button" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}>{t("sources.previous")}</button><button className="secondary" type="button" disabled={sources.length < PAGE_SIZE} onClick={() => setOffset(offset + PAGE_SIZE)}>{t("sources.next")}</button></nav>}</section>
+    {creating && <Dialog title={t("sources.newSource")} labelledBy="create-source-heading" close={closeCreate} initialFocusRef={typeRef}><form onSubmit={submit} noValidate>
+      {field("sourceType", t("sources.sourceType"), sourceType, setSourceType, typeRef)}
+      {field("name", t("sources.name"), name, setName, nameRef)}
+      {field("reference", t("sources.reference"), reference, setReference, undefined, true)}
+      {field("checksum", t("sources.checksum"), checksum, setChecksum, checksumRef, true)}
+      {submitError && <p className="field-error" role="alert">{t("sources.createFailed")}</p>}
+      <div className="button-row"><button type="submit" disabled={submitting}>{t(submitting ? "sources.creating" : "sources.create")}</button><button className="secondary" type="button" disabled={submitting} onClick={closeCreate}>{t("sources.cancel")}</button></div>
     </form></Dialog>}
   </>;
 }
 
 export function SourceDetail() {
+  const { t } = useTranslation();
   const { sourceId = "" } = useParams();
   const [source, setSource] = useState<SourceRead | null>(null);
   const [memories, setMemories] = useState<LinkedMemoryRead[]>([]);
@@ -124,12 +128,12 @@ export function SourceDetail() {
       .catch((error: unknown) => { if (!controller.signal.aborted) setState(error instanceof SourceNotFoundError ? "missing" : "error"); });
     return () => controller.abort();
   }, [sourceId, attempt, documentOffset]);
-  return <><header className="page-header"><p className="eyebrow">Source detail</p><h1>{state === "ready" && source ? source.name : "Source"}</h1></header><section className="panel" aria-live="polite" aria-busy={state === "loading"}>
-    {state === "loading" && <p>Loading source…</p>}
-    {state === "invalid" && <><h2>Invalid source address</h2><p>The source identifier is malformed.</p></>}
-    {state === "missing" && <><h2>Source not found</h2><p>The requested source does not exist.</p></>}
-    {state === "error" && <><h2>Source unavailable</h2><p>The source could not be loaded.</p><button type="button" onClick={() => setAttempt((value) => value + 1)}>Retry</button></>}
-    {state === "ready" && source && <><dl className="detail-list"><div><dt>ID</dt><dd>{source.id}</dd></div><div><dt>Name</dt><dd>{source.name}</dd></div><div><dt>Source type</dt><dd>{source.source_type}</dd></div><div><dt>Reference</dt><dd>{source.reference ?? "No reference"}</dd></div><div><dt>Checksum</dt><dd>{source.checksum ?? "No checksum"}</dd></div><div><dt>Created</dt><dd>{formatTimestamp(source.created_at)}</dd></div><div><dt>Updated</dt><dd>{formatTimestamp(source.updated_at)}</dd></div></dl><Link className="action-link" to={`/sources/${source.id}/ingest`}>Ingest document</Link><section aria-labelledby="documents-heading"><h2 id="documents-heading">Documents</h2>{documents.length === 0 ? <p>No documents ingested.</p> : <ul className="project-list">{documents.map((document) => <li key={document.id}><Link to={`/source-documents/${document.id}`}>{document.original_filename ?? `Document ${document.id}`}</Link><p>{document.media_type} · {document.ingestion_status} · {document.chunk_count} chunks</p></li>)}</ul>}<nav className="pagination" aria-label="Document pages"><button type="button" disabled={documentOffset === 0} onClick={() => setDocumentOffset(Math.max(0, documentOffset - PAGE_SIZE))}>Previous</button><span>Page {documentOffset / PAGE_SIZE + 1}</span><button type="button" disabled={documents.length < PAGE_SIZE} onClick={() => setDocumentOffset(documentOffset + PAGE_SIZE)}>Next</button></nav></section><section aria-labelledby="linked-memories-heading"><h2 id="linked-memories-heading">Linked memories</h2>{memories.length === 0 ? <p>No linked memories.</p> : <ul className="relationship-list">{memories.map((memory) => <li key={memory.link_id}>{memory.title ?? `Memory ${memory.memory_id}`} {memory.source_location && <span>— {memory.source_location}</span>}</li>)}</ul>}</section></>}
-    <Link className="back-link" to="/sources">Back to sources</Link>
+  return <><header className="page-header"><p className="eyebrow">{t("sources.detailEyebrow")}</p><h1>{state === "ready" && source ? <BidiText>{source.name}</BidiText> : t("sources.detailFallback")}</h1></header><section className="panel" aria-live="polite" aria-busy={state === "loading"}>
+    {state === "loading" && <p>{t("sources.detailLoading")}</p>}
+    {state === "invalid" && <><h2>{t("sources.invalidTitle")}</h2><p>{t("sources.invalidDescription")}</p></>}
+    {state === "missing" && <><h2>{t("sources.missingTitle")}</h2><p>{t("sources.missingDescription")}</p></>}
+    {state === "error" && <><h2>{t("sources.unavailableTitle")}</h2><p>{t("sources.unavailableDescription")}</p><button type="button" onClick={() => setAttempt((value) => value + 1)}>{t("sources.retry")}</button></>}
+    {state === "ready" && source && <><dl className="detail-list"><div><dt>{t("sources.id")}</dt><dd><TechnicalText>{source.id}</TechnicalText></dd></div><div><dt>{t("sources.name")}</dt><dd><BidiText>{source.name}</BidiText></dd></div><div><dt>{t("sources.sourceType")}</dt><dd><TechnicalText>{source.source_type}</TechnicalText></dd></div><div><dt>{t("sources.reference")}</dt><dd>{source.reference ? <TechnicalText>{source.reference}</TechnicalText> : t("sources.noReference")}</dd></div><div><dt>{t("sources.checksum")}</dt><dd>{source.checksum ? <TechnicalText>{source.checksum}</TechnicalText> : t("sources.noChecksum")}</dd></div><div><dt>{t("sources.created")}</dt><dd><TechnicalText>{formatDateTime(source.created_at, activeLanguage())}</TechnicalText></dd></div><div><dt>{t("sources.updated")}</dt><dd><TechnicalText>{formatDateTime(source.updated_at, activeLanguage())}</TechnicalText></dd></div></dl><Link className="action-link" to={`/sources/${source.id}/ingest`}>{t("sources.ingestDocument")}</Link><section aria-labelledby="documents-heading"><h2 id="documents-heading">{t("sources.documents")}</h2>{documents.length === 0 ? <p>{t("sources.noDocuments")}</p> : <ul className="project-list">{documents.map((document) => <li key={document.id}><Link to={`/source-documents/${document.id}`}>{document.original_filename ? <BidiText>{document.original_filename}</BidiText> : <>{t("sources.documentFallback")} <TechnicalText>{document.id}</TechnicalText></>}</Link><p><TechnicalText>{document.media_type}</TechnicalText> <span aria-hidden="true">·</span> <TechnicalText>{document.ingestion_status}</TechnicalText> <span aria-hidden="true">·</span> <TechnicalText>{String(document.chunk_count)}</TechnicalText> {t("sources.chunks")}</p></li>)}</ul>}<nav className="pagination" aria-label={t("sources.documentPages")}><button type="button" disabled={documentOffset === 0} onClick={() => setDocumentOffset(Math.max(0, documentOffset - PAGE_SIZE))}>{t("sources.previous")}</button><span>{t("sources.page", { page: formatNumber(documentOffset / PAGE_SIZE + 1, activeLanguage()) })}</span><button type="button" disabled={documents.length < PAGE_SIZE} onClick={() => setDocumentOffset(documentOffset + PAGE_SIZE)}>{t("sources.next")}</button></nav></section><section aria-labelledby="linked-memories-heading"><h2 id="linked-memories-heading">{t("sources.linkedMemories")}</h2>{memories.length === 0 ? <p>{t("sources.noLinkedMemories")}</p> : <ul className="relationship-list">{memories.map((memory) => <li key={memory.link_id}>{memory.title ? <BidiText>{memory.title}</BidiText> : <>{t("sources.memoryFallback")} <TechnicalText>{memory.memory_id}</TechnicalText></>} {memory.source_location && <span>— <BidiText>{memory.source_location}</BidiText></span>}</li>)}</ul>}</section></>}
+    <Link className="back-link" to="/sources">{t("sources.back")}</Link>
   </section></>;
 }

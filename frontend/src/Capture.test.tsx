@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { QuickCapture } from "./Capture";
 import { editCapture, SafeApiError } from "./api/client";
+import { setLanguage } from "./i18n";
 
 const projectId = "11111111-1111-4111-8111-111111111111";
 const captureId = "22222222-2222-4222-8222-222222222222";
@@ -17,9 +18,69 @@ function response(body: unknown, status = 200): Response { return { ok: status >
 function body(call: unknown[]) { return JSON.parse((call[1] as RequestInit).body as string) as Record<string, unknown>; }
 function inboxFetch(items = [item()], cursor: string | null = null) { return vi.fn(async (url: string) => url.includes("/projects?") ? response(projects) : url.endsWith("/capture-items/query") ? response({ items, next_cursor: cursor }) : url.endsWith("/detail") ? response(items[0]) : response({})); }
 function renderInbox(fetchMock = inboxFetch()) { vi.stubGlobal("fetch", fetchMock); return { fetchMock, ...render(<MemoryRouter initialEntries={["/inbox"]}><App /></MemoryRouter>) }; }
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); sessionStorage.clear(); });
+afterEach(async () => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); sessionStorage.clear(); await setLanguage("en"); localStorage.clear(); });
 
 describe("Checkpoint 120 capture UI", () => {
+  it("localizes the Hebrew Quick Capture dialog with focus trapping and alert semantics", async () => {
+    await setLanguage("he");
+    const mixedProject = "פרויקט Alpha / 11111111-1111-4111-8111-111111111111";
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => url.includes("/projects?")
+      ? response([{ ...projects[0], name: mixedProject }])
+      : response({ items: [], next_cursor: null })));
+    render(<MemoryRouter initialEntries={["/inbox"]}><App /></MemoryRouter>);
+
+    await userEvent.click(screen.getByRole("button", { name: "+ לכידה" }));
+    const dialog = screen.getByRole("dialog", { name: "לכידה מהירה" });
+    const text = within(dialog).getByLabelText("טקסט הלכידה");
+    expect(text).toHaveFocus();
+    expect(within(dialog).getByLabelText("היקף מדויק")).toHaveValue("unassigned");
+    const projectOption = within(dialog).getByRole("option", { name: mixedProject });
+    expect(projectOption).toHaveAttribute("dir", "auto");
+    expect(projectOption.textContent).toBe(mixedProject);
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "שמירת הלכידה" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("יש להזין טקסט ללכידה.");
+    expect(text).toHaveFocus();
+    await userEvent.tab({ shift: true });
+    expect(within(dialog).getByRole("button", { name: "ביטול" })).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    expect(dialog).not.toBeInTheDocument();
+  });
+
+  it("localizes the Hebrew Inbox while preserving hostile content and exact request values", async () => {
+    await setLanguage("he");
+    const hostile = '<img src=x onerror="alert(1)"> עברית English 123\u202E.exe';
+    const queryBodies: Record<string, unknown>[] = [];
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes("/projects?")) return response(projects);
+      if (url.endsWith("/query")) {
+        queryBodies.push(body([url, init!]));
+        return response({ items: [item({ content: hostile, revision: 17 })], next_cursor: null });
+      }
+      if (url.endsWith("/detail")) return response(item({ content: hostile, revision: 17 }));
+      return response({});
+    });
+    renderInbox(fetchMock);
+
+    expect(await screen.findByRole("heading", { name: "תיבת הלכידות" })).toBeInTheDocument();
+    expect(screen.getByRole("tablist", { name: "מצב הלכידה" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "ממתינות" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByLabelText("חיפוש מילולי")).toBeInTheDocument();
+    const hostileText = await screen.findByText(hostile);
+    expect(hostileText).toHaveAttribute("dir", "auto");
+    expect(hostileText.textContent).toBe(hostile);
+    expect(document.querySelector("img")).toBeNull();
+    expect(queryBodies[0]).toEqual({ scope: { unassigned: true }, states: ["pending"], page_size: 25 });
+
+    await userEvent.click(hostileText.closest("button")!);
+    expect(await screen.findByRole("heading", { name: "פרטי הלכידה" })).toBeInTheDocument();
+    await userEvent.click(screen.getByText("מטא-נתוני הרשומה"));
+    const revision = screen.getByText("17");
+    expect(revision).toHaveAttribute("dir", "ltr");
+    expect(revision.textContent).toBe("17");
+    expect(screen.getByRole("button", { name: "סגירת פרטי הלכידה" })).toBeInTheDocument();
+  });
+
   it("does not report Strict Mode's expected aborted Project request as a load failure", async () => {
     let projectCalls = 0;
     const fetchMock = vi.fn((_url: string, init?: RequestInit) => {

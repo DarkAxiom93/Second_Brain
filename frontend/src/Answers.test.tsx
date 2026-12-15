@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Answers } from "./Answers";
+import { setLanguage } from "./i18n";
 
 const projectId = "11111111-1111-4111-8111-111111111111";
 const memoryId1 = "22222222-2222-4222-8222-222222222222";
@@ -17,9 +18,31 @@ function response(body: unknown, status = 200): Response { return { ok: status >
 function renderAnswers() { return render(<MemoryRouter><Answers /></MemoryRouter>); }
 async function fill(question = "  What is supported?  ") { await userEvent.type(screen.getByLabelText("Project UUID (optional; blank searches unassigned Memories)"), projectId); await userEvent.clear(screen.getByLabelText("Question")); await userEvent.type(screen.getByLabelText("Question"), question); await userEvent.selectOptions(screen.getByLabelText("Retrieval mode"), "lexical"); await userEvent.clear(screen.getByLabelText("Evidence limit")); await userEvent.type(screen.getByLabelText("Evidence limit"), "2"); }
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(async () => { cleanup(); vi.unstubAllGlobals(); await setLanguage("en"); localStorage.clear(); });
 
 describe("evidence-backed answers", () => {
+  it("localizes Hebrew answers and preserves hostile answer evidence and the exact request", async () => {
+    await setLanguage("he");
+    const hostileAnswer = '<script>alert("x")</script> תשובה English\u202E.txt';
+    const hostileTitle = "כותרת English 123";
+    const hostileEvidence = '<svg onload="alert(1)"> ראיה English';
+    const query = "מה נתמך English?";
+    const citation = { label: "M-1", rank: 1, memory: { ...memory(memoryId1, hostileEvidence), title: hostileTitle }, lexical_score: .7, semantic_score: null };
+    const fetchMock = vi.fn().mockResolvedValue(response({ answer_status: "answered", answer: hostileAnswer, search_mode: "hybrid", citations: [citation] }));
+    vi.stubGlobal("fetch", fetchMock); renderAnswers();
+    expect(screen.getByRole("heading", { name: "תשובות" })).toBeInTheDocument();
+    expect(document.documentElement).toHaveAttribute("dir", "rtl");
+    fireEvent.change(screen.getByLabelText("שאלה"), { target: { value: query } });
+    await userEvent.click(screen.getByRole("button", { name: "שליחת השאלה" }));
+    expect(await screen.findByText(hostileAnswer)).toHaveAttribute("dir", "auto");
+    expect(screen.getByText(hostileTitle)).toHaveAttribute("dir", "auto");
+    expect(screen.getByText(hostileEvidence)).toHaveAttribute("dir", "auto");
+    expect(screen.getByText("M-1")).toHaveAttribute("dir", "ltr");
+    expect(document.querySelector("script, svg")).toBeNull();
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ query, project_id: null, search_mode: "hybrid", limit: 10 });
+    expect(screen.getByText(/מצב: נענתה/)).toBeInTheDocument();
+  });
+
   it("makes no request before explicit submission and validates the first invalid control", async () => {
     const fetchMock = vi.fn(); vi.stubGlobal("fetch", fetchMock); renderAnswers();
     await userEvent.type(screen.getByLabelText("Question"), "draft");

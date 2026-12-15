@@ -1,4 +1,5 @@
-import { type KeyboardEvent, type ReactNode, useEffect, useRef } from "react";
+import { type KeyboardEvent, type ReactNode, type RefObject, useEffect, useRef } from "react";
+import { useTranslation } from "react-i18next";
 
 export function PageHeader({ eyebrow, title, description, actions }: {
   eyebrow: string;
@@ -12,14 +13,18 @@ export function PageHeader({ eyebrow, title, description, actions }: {
   </header>;
 }
 
-export function Dialog({ title, children, close, labelledBy }: {
+export function Dialog({ title, children, close, labelledBy, initialFocusRef }: {
   title: string;
   children: ReactNode;
   close: () => void;
   labelledBy: string;
+  initialFocusRef?: RefObject<HTMLElement | null>;
 }) {
+  const { t } = useTranslation();
   const dialog = useRef<HTMLDivElement>(null);
-  useEffect(() => dialog.current?.querySelector<HTMLElement>("input, textarea, select, button")?.focus(), []);
+  useEffect(() => {
+    (initialFocusRef?.current ?? dialog.current?.querySelector<HTMLElement>("input, textarea, select, button"))?.focus();
+  }, [initialFocusRef]);
   function keys(event: KeyboardEvent<HTMLDivElement>) {
     if (event.key === "Escape") { event.preventDefault(); close(); return; }
     if (event.key !== "Tab") return;
@@ -31,7 +36,7 @@ export function Dialog({ title, children, close, labelledBy }: {
   }
   return <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) close(); }}>
     <div ref={dialog} className="workspace-dialog" role="dialog" aria-modal="true" aria-labelledby={labelledBy} onKeyDown={keys}>
-      <div className="workspace-dialog__header"><h2 id={labelledBy}>{title}</h2><button className="icon-button" type="button" aria-label={`Close ${title}`} onClick={close}>×</button></div>
+      <div className="workspace-dialog__header"><h2 id={labelledBy}>{title}</h2><button className="icon-button" type="button" aria-label={t("common.closeDialog", { title })} onClick={close}>×</button></div>
       {children}
     </div>
   </div>;

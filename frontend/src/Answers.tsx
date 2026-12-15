@@ -1,101 +1,36 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
+import { useTranslation } from "react-i18next";
 
 import { AnswerProviderError, createAnswer, isProjectId, type AnswerRead, type AnswerRequest, type SearchMode } from "./api/client";
+import { activeLanguage } from "./i18n";
+import { BidiText, TechnicalText } from "./i18n/BidiText";
+import { formatNumber } from "./i18n/format";
 
 type State = "idle" | "loading" | "ready" | "error";
+type AnswerError = "enterQuestion" | "questionTooLong" | "invalidProject" | "invalidLimit" | "failed" | "semanticNotConfigured" | "embeddingFailed" | "embeddingInvalid" | "providerNotConfigured" | "providerFailed" | "databaseUnavailable";
+const MODE_KEYS = { lexical: "answers.lexical", semantic: "answers.semantic", hybrid: "answers.hybrid" } as const satisfies Record<SearchMode, string>;
+function providerError(error: AnswerProviderError): AnswerError {
+  const messages: Record<string, AnswerError> = {
+    "Semantic retrieval is not configured on this local workspace.": "semanticNotConfigured",
+    "The embedding provider could not retrieve answer evidence.": "embeddingFailed",
+    "The embedding provider returned an unusable response.": "embeddingInvalid",
+    "Answer generation is not configured on this local workspace.": "providerNotConfigured",
+    "The answer provider could not complete this request.": "providerFailed",
+    "The local answer database is unavailable.": "databaseUnavailable",
+  };
+  return messages[error.message] ?? "failed";
+}
 
 export function Answers() {
-  const [question, setQuestion] = useState("");
-  const [projectId, setProjectId] = useState("");
-  const [mode, setMode] = useState<SearchMode>("hybrid");
-  const [limit, setLimit] = useState("10");
-  const [state, setState] = useState<State>("idle");
-  const [answer, setAnswer] = useState<AnswerRead | null>(null);
-  const [lastRequest, setLastRequest] = useState<AnswerRequest | null>(null);
-  const [error, setError] = useState("");
-  const questionRef = useRef<HTMLTextAreaElement>(null);
-  const projectRef = useRef<HTMLInputElement>(null);
-  const limitRef = useRef<HTMLInputElement>(null);
-  const answerHeadingRef = useRef<HTMLHeadingElement>(null);
-  const active = useRef<AbortController | null>(null);
-  const activeRequest = useRef<AnswerRequest | null>(null);
-  const sequence = useRef(0);
-
+  const { t } = useTranslation(); const language = activeLanguage();
+  const [question, setQuestion] = useState(""); const [projectId, setProjectId] = useState(""); const [mode, setMode] = useState<SearchMode>("hybrid"); const [limit, setLimit] = useState("10"); const [state, setState] = useState<State>("idle"); const [answer, setAnswer] = useState<AnswerRead | null>(null); const [lastRequest, setLastRequest] = useState<AnswerRequest | null>(null); const [error, setError] = useState<AnswerError | null>(null);
+  const questionRef = useRef<HTMLTextAreaElement>(null); const projectRef = useRef<HTMLInputElement>(null); const limitRef = useRef<HTMLInputElement>(null); const answerHeadingRef = useRef<HTMLHeadingElement>(null); const active = useRef<AbortController | null>(null); const activeRequest = useRef<AnswerRequest | null>(null); const sequence = useRef(0);
   useEffect(() => () => active.current?.abort(), []);
-
-  function validate(): AnswerRequest | null {
-    const query = question.trim();
-    const project = projectId.trim();
-    const amount = Number(limit);
-    if (!query || query.length > 500) {
-      setError(query ? "Question must be at most 500 characters." : "Enter a question.");
-      setTimeout(() => questionRef.current?.focus(), 0);
-      return null;
-    }
-    if (project && !isProjectId(project)) {
-      setError("Enter a valid Project UUID.");
-      setTimeout(() => projectRef.current?.focus(), 0);
-      return null;
-    }
-    if (!Number.isInteger(amount) || amount < 1 || amount > 20) {
-      setError("Limit must be a whole number from 1 to 20.");
-      setTimeout(() => limitRef.current?.focus(), 0);
-      return null;
-    }
-    return { query, project_id: project || null, search_mode: mode, limit: amount };
-  }
-
-  async function run(request: AnswerRequest) {
-    const token = ++sequence.current;
-    active.current?.abort();
-    const controller = new AbortController();
-    active.current = controller;
-    activeRequest.current = request;
-    setState("loading");
-    setError("");
-    setLastRequest(request);
-    try {
-      const value = await createAnswer(request, controller.signal);
-      if (token !== sequence.current) return;
-      setAnswer(value);
-      setState("ready");
-      setTimeout(() => answerHeadingRef.current?.focus(), 0);
-    } catch (reason) {
-      if (token !== sequence.current || controller.signal.aborted) return;
-      setError(reason instanceof AnswerProviderError ? reason.message : "The answer could not be completed safely.");
-      setState("error");
-    } finally {
-      if (active.current === controller) activeRequest.current = null;
-    }
-  }
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const request = validate();
-    if (state === "loading" && request && JSON.stringify(request) === JSON.stringify(activeRequest.current)) return;
-    if (request) void run(request);
-  }
-
-  return <>
-    <header className="page-header"><p className="eyebrow">Evidence-backed answers</p><h1>Answers</h1><p>Ask one explicit question over bounded, active Memory evidence.</p></header>
-    <section className="panel" aria-labelledby="answer-form-heading"><h2 id="answer-form-heading">Ask a question</h2>
-      <form onSubmit={submit} noValidate>
-        <label htmlFor="answer-project">Project UUID <span>(optional; blank searches unassigned Memories)</span></label>
-        <input ref={projectRef} id="answer-project" value={projectId} onChange={event => setProjectId(event.target.value)} aria-invalid={error === "Enter a valid Project UUID."} />
-        <label htmlFor="answer-question">Question</label>
-        <textarea ref={questionRef} id="answer-question" value={question} maxLength={501} onChange={event => setQuestion(event.target.value)} />
-        <div className="search-grid"><div><label htmlFor="answer-mode">Retrieval mode</label><select id="answer-mode" value={mode} onChange={event => setMode(event.target.value as SearchMode)}><option value="lexical">Lexical</option><option value="semantic">Semantic</option><option value="hybrid">Hybrid (RRF)</option></select></div><div><label htmlFor="answer-limit">Evidence limit</label><input ref={limitRef} id="answer-limit" type="number" min="1" max="20" value={limit} onChange={event => setLimit(event.target.value)} /></div></div>
-        {error && state !== "error" && <p className="field-error" role="alert">{error}</p>}
-        <button type="submit" disabled={state === "loading"}>{state === "loading" ? "Answering…" : "Submit question"}</button>
-      </form>
-    </section>
-    <section className="panel answer-region" aria-labelledby="answer-heading" aria-busy={state === "loading"} aria-live="polite">
-      <h2 ref={answerHeadingRef} tabIndex={-1} id="answer-heading">Answer</h2>
-      {state === "idle" && <p>Submit the form to request an answer. Editing fields does not run or replace an answer.</p>}
-      {state === "loading" && <p role="status">Retrieving evidence and preparing an answer…</p>}
-      {state === "error" && <><p role="alert">{error}</p><button type="button" onClick={() => lastRequest && void run(lastRequest)}>Retry last submitted question</button></>}
-      {state === "ready" && answer && <><p className="chunk-meta">Status: {answer.answer_status === "answered" ? "Answered" : "Insufficient evidence"} · Retrieval mode: {answer.search_mode}</p><div className="answer-text">{answer.answer}</div><section aria-labelledby="answer-evidence-heading"><h3 id="answer-evidence-heading">Supporting evidence</h3>{answer.citations.length === 0 ? <p>No supporting evidence was returned.</p> : <ol className="memory-list answer-evidence">{answer.citations.map(citation => <li key={`${citation.rank}-${citation.memory.id}`}><p className="chunk-meta">{citation.label} · Retrieval rank {citation.rank}</p><h4><Link to={`/memories/${citation.memory.id}`}>{citation.memory.title ?? `Memory ${citation.memory.id}`}</Link></h4><pre className="evidence">{citation.memory.content}</pre><p className="chunk-meta">Lexical score: {citation.lexical_score ?? "Not returned"} · Semantic score: {citation.semantic_score ?? "Not returned"}</p></li>)}</ol>}</section></>}
-    </section>
-  </>;
+  function validate(): AnswerRequest | null { const query = question.trim(); const project = projectId.trim(); const amount = Number(limit); if (!query || query.length > 500) { setError(query ? "questionTooLong" : "enterQuestion"); setTimeout(() => questionRef.current?.focus(), 0); return null; } if (project && !isProjectId(project)) { setError("invalidProject"); setTimeout(() => projectRef.current?.focus(), 0); return null; } if (!Number.isInteger(amount) || amount < 1 || amount > 20) { setError("invalidLimit"); setTimeout(() => limitRef.current?.focus(), 0); return null; } return { query, project_id: project || null, search_mode: mode, limit: amount }; }
+  async function run(request: AnswerRequest) { const token = ++sequence.current; active.current?.abort(); const controller = new AbortController(); active.current = controller; activeRequest.current = request; setState("loading"); setError(null); setLastRequest(request); try { const value = await createAnswer(request, controller.signal); if (token !== sequence.current) return; setAnswer(value); setState("ready"); setTimeout(() => answerHeadingRef.current?.focus(), 0); } catch (reason) { if (token !== sequence.current || controller.signal.aborted) return; setError(reason instanceof AnswerProviderError ? providerError(reason) : "failed"); setState("error"); } finally { if (active.current === controller) activeRequest.current = null; } }
+  function submit(event: FormEvent<HTMLFormElement>) { event.preventDefault(); const request = validate(); if (state === "loading" && request && JSON.stringify(request) === JSON.stringify(activeRequest.current)) return; if (request) void run(request); }
+  const score = (value: number | null) => value === null ? t("answers.notReturned") : formatNumber(value, language, { maximumFractionDigits: 6 });
+  return <><header className="page-header"><p className="eyebrow">{t("answers.eyebrow")}</p><h1>{t("answers.title")}</h1><p>{t("answers.description")}</p></header><section className="panel" aria-labelledby="answer-form-heading"><h2 id="answer-form-heading">{t("answers.formTitle")}</h2><form onSubmit={submit} noValidate><label htmlFor="answer-project">{t("answers.projectUuid")} <span>({t("answers.projectHint")})</span></label><input dir="ltr" ref={projectRef} id="answer-project" value={projectId} onChange={event => setProjectId(event.target.value)} aria-invalid={error === "invalidProject"} /><label htmlFor="answer-question">{t("answers.question")}</label><textarea ref={questionRef} id="answer-question" value={question} maxLength={501} onChange={event => setQuestion(event.target.value)} /><div className="search-grid"><div><label htmlFor="answer-mode">{t("answers.retrievalMode")}</label><select id="answer-mode" value={mode} onChange={event => setMode(event.target.value as SearchMode)}>{(Object.keys(MODE_KEYS) as SearchMode[]).map(value => <option key={value} value={value}>{t(MODE_KEYS[value])}</option>)}</select></div><div><label htmlFor="answer-limit">{t("answers.evidenceLimit")}</label><input ref={limitRef} id="answer-limit" type="number" min="1" max="20" value={limit} onChange={event => setLimit(event.target.value)} /></div></div>{error && state !== "error" && <p className="field-error" role="alert">{t(`answers.${error}`)}</p>}<button type="submit" disabled={state === "loading"}>{t(state === "loading" ? "answers.answering" : "answers.submit")}</button></form></section>
+    <section className="panel answer-region" aria-labelledby="answer-heading" aria-busy={state === "loading"} aria-live="polite"><h2 ref={answerHeadingRef} tabIndex={-1} id="answer-heading">{t("answers.answer")}</h2>{state === "idle" && <p>{t("answers.idle")}</p>}{state === "loading" && <p role="status">{t("answers.loading")}</p>}{state === "error" && <><p role="alert">{error && t(`answers.${error}`)}</p><button type="button" onClick={() => lastRequest && void run(lastRequest)}>{t("answers.retry")}</button></>}{state === "ready" && answer && <><p className="chunk-meta">{t("answers.status")}: {t(answer.answer_status === "answered" ? "answers.answered" : "answers.insufficient")} <span aria-hidden="true">·</span> {t("answers.mode")}: {t(MODE_KEYS[answer.search_mode])}</p><div className="answer-text"><BidiText>{answer.answer}</BidiText></div><section aria-labelledby="answer-evidence-heading"><h3 id="answer-evidence-heading">{t("answers.evidence")}</h3>{answer.citations.length === 0 ? <p>{t("answers.noEvidence")}</p> : <ol className="memory-list answer-evidence">{answer.citations.map(citation => <li key={`${citation.rank}-${citation.memory.id}`}><p className="chunk-meta"><TechnicalText>{citation.label}</TechnicalText> <span aria-hidden="true">·</span> {t("answers.retrievalRank")} <TechnicalText>{formatNumber(citation.rank, language)}</TechnicalText></p><h4><Link to={`/memories/${citation.memory.id}`}>{citation.memory.title ? <BidiText>{citation.memory.title}</BidiText> : <>{t("answers.memoryFallback")} <TechnicalText>{citation.memory.id}</TechnicalText></>}</Link></h4><pre className="evidence"><BidiText>{citation.memory.content}</BidiText></pre><p className="chunk-meta">{t("answers.lexicalScore")}: <TechnicalText>{score(citation.lexical_score)}</TechnicalText> <span aria-hidden="true">·</span> {t("answers.semanticScore")}: <TechnicalText>{score(citation.semantic_score)}</TechnicalText></p></li>)}</ol>}</section></>}</section></>;
 }
