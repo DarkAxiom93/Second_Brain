@@ -33,6 +33,26 @@ tests**; ESLint; TypeScript; production Vite build with **145 modules
 transformed**; and `npm audit --audit-level=high` with **0 vulnerabilities**.
 The database Full suite was not rerun.
 
+### Vite security correction after CI #107
+
+The timezone-portable test passed in `Second Brain CI` #107, but the required
+dependency audit then failed on critical advisory `GHSA-p4f5-76q4-ffq7`
+(`CVE-2026-140097`). The advisory covers Vite `>=8.2.0, <8.2.5`; its documented
+8.2-line patch is `8.2.5`, which was not available from the npm registry during
+the correction. The smallest available secure 8.2-line release was therefore
+selected: the exact Vite pin changed from `8.2.4` to `8.2.6`. It retains the
+same Node engine contract and resolves Rolldown `1.2.19`, newer than the
+advisory's fixed Rolldown `1.2.17` baseline. No other direct dependency,
+production source or CI configuration changed.
+
+The regenerated lockfile records Vite `8.2.6`, Rolldown `1.2.19`, its matching
+platform bindings and optional WASM runtime dependencies. Verification from a
+clean locked install passed: `npm ci`; focused Automations Vitest **1 file, 11
+tests**; complete frontend Vitest **20 files, 250 tests**; ESLint; TypeScript;
+production Vite build with **145 modules transformed**; and
+`npm audit --audit-level=high` with **0 vulnerabilities**. The backend Full and
+isolated PostgreSQL suites were not rerun.
+
 Full results:
 
 - Backend pytest: **1,654 passed, 0 failed, 0 skipped**, with 13 warnings, in
