@@ -16,6 +16,23 @@ zero. The retained sanitized pytest evidence is
 temporary directory. No Full or focused test was rerun during the final
 commit-readiness review.
 
+### CI timezone portability correction
+
+The first push-triggered GitHub Actions run, `Second Brain CI` #106 (run
+`49739106062`), passed its non-database backend checks but failed the frontend
+step because the Hebrew Automation creation test inherited the runner's `UTC`
+timezone while asserting the intentionally exact `Asia/Jerusalem` payload. The
+production form correctly defaults to the browser/runner timezone and was not
+changed. The test now selects `Asia/Jerusalem` through the existing accessible
+`IANA timezone` input before preview and submission, preserving the exact
+payload assertion and production timezone, validation, DST and request
+contracts.
+
+Focused post-correction verification passed: Automations Vitest **1 file, 11
+tests**; ESLint; TypeScript; production Vite build with **145 modules
+transformed**; and `npm audit --audit-level=high` with **0 vulnerabilities**.
+The database Full suite was not rerun.
+
 Full results:
 
 - Backend pytest: **1,654 passed, 0 failed, 0 skipped**, with 13 warnings, in
